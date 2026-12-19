@@ -67,9 +67,10 @@ export function Step1SquadSetup({
   onSelectRestaurant,
 }: Step1SquadSetupProps) {
   return (
-    <div className="flex flex-col gap-4">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-        <section className="lg:col-span-7 rounded-2xl border border-orange-200 bg-orange-50/50 p-4 space-y-3.5 text-zinc-900">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      {/* Left Stack: Squad Setup + QR + Deterministic Blend Score */}
+      <div className="lg:col-span-7 flex flex-col gap-4 min-w-0">
+        <section className="rounded-2xl border border-orange-200 bg-orange-50/90 p-4 space-y-3.5 text-zinc-900">
         <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white p-1.5 border border-orange-200">
           <button
             type="button"
@@ -161,74 +162,6 @@ export function Step1SquadSetup({
         </div>
       </section>
 
-      {/* Squad Member Preferences */}
-      <section className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
-        <div className="flex items-center justify-between gap-2 flex-wrap">
-          <h3 className="text-sm font-bold text-zinc-900">
-            Squad Preferences ({members.length})
-          </h3>
-          <span className="text-xs font-semibold text-emerald-800">
-            Room number never stored
-          </span>
-        </div>
-
-        <div className="space-y-2.5">
-          {members.map((member) => (
-            <div
-              key={member.id}
-              className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 space-y-2.5"
-            >
-              <div className="flex items-center justify-between gap-2 flex-wrap">
-                <div className="flex items-center gap-2 flex-wrap">
-                  <span className="text-xs font-bold text-zinc-900">{member.firstName}</span>
-                  <span className="text-xs text-zinc-600">• {member.wing}</span>
-                  {member.verifiedEmail && (
-                    <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
-                      .edu Verified
-                    </span>
-                  )}
-                </div>
-                <span className="text-xs font-extrabold text-[#9A3412]">
-                  Max ₹{member.budgetCap}
-                </span>
-              </div>
-
-              <div className="flex flex-wrap items-center gap-2">
-                {DIET_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onUpdateMember(member.id, { diet: opt.id })}
-                    className={`min-h-[44px] min-w-[44px] rounded-lg px-3 text-xs font-bold border cursor-pointer transition-colors ${
-                      member.diet === opt.id
-                        ? "bg-[#C2410C] text-white border-[#C2410C]"
-                        : "bg-white text-zinc-700 border-zinc-200 hover:border-orange-300"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-                {MOOD_OPTIONS.map((opt) => (
-                  <button
-                    key={opt.id}
-                    type="button"
-                    onClick={() => onUpdateMember(member.id, { mood: opt.id })}
-                    className={`min-h-[44px] min-w-[44px] rounded-lg px-3 text-xs font-bold border cursor-pointer transition-colors ${
-                      member.mood === opt.id
-                        ? "bg-zinc-900 text-white border-zinc-900"
-                        : "bg-white text-zinc-700 border-zinc-200 hover:border-orange-300"
-                    }`}
-                  >
-                    {opt.label}
-                  </button>
-                ))}
-              </div>
-            </div>
-          ))}
-        </div>
-      </section>
-      </div>
-
       {/* Deterministic Blend Score Rankings */}
       <section className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
@@ -295,6 +228,74 @@ export function Step1SquadSetup({
               </div>
             );
           })}
+        </div>
+      </section>
+      </div>
+
+      {/* Right Stack: Squad Member Preferences */}
+      <section className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3 min-w-0">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <h3 className="text-sm font-bold text-zinc-900">
+            Squad Preferences ({members.length})
+          </h3>
+          <span className="text-xs font-semibold text-emerald-800">
+            Room number never stored
+          </span>
+        </div>
+
+        <div className="space-y-2.5">
+          {members.map((member) => (
+            <div
+              key={member.id}
+              className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 space-y-2.5"
+            >
+              <div className="flex items-center justify-between gap-2 flex-wrap">
+                <div className="flex items-center gap-2 flex-wrap">
+                  <span className="text-xs font-bold text-zinc-900">{member.firstName}</span>
+                  <span className="text-xs text-zinc-600">• {member.wing}</span>
+                  {member.verifiedEmail && (
+                    <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2.5 py-0.5 text-xs font-bold text-emerald-900">
+                      .edu Verified
+                    </span>
+                  )}
+                </div>
+                <span className="text-xs font-extrabold text-[#9A3412]">
+                  Max ₹{member.budgetCap}
+                </span>
+              </div>
+
+              <div className="flex flex-wrap items-center gap-2">
+                {DIET_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateMember(member.id, { diet: opt.id })}
+                    className={`min-h-[44px] min-w-[44px] rounded-lg px-3 text-xs font-bold border cursor-pointer transition-colors ${
+                      member.diet === opt.id
+                        ? "bg-[#C2410C] text-white border-[#C2410C]"
+                        : "bg-white text-zinc-700 border-zinc-200 hover:border-orange-300"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+                {MOOD_OPTIONS.map((opt) => (
+                  <button
+                    key={opt.id}
+                    type="button"
+                    onClick={() => onUpdateMember(member.id, { mood: opt.id })}
+                    className={`min-h-[44px] min-w-[44px] rounded-lg px-3 text-xs font-bold border cursor-pointer transition-colors ${
+                      member.mood === opt.id
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-white text-zinc-700 border-zinc-200 hover:border-orange-300"
+                    }`}
+                  >
+                    {opt.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+          ))}
         </div>
       </section>
     </div>
