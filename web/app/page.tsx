@@ -1,10 +1,7 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import {
-  DesktopMcpInspectorPanel,
-  MobileMcpInspectorDrawer,
-} from "@/components/McpInspectorPanel";
+import { MobileMcpInspectorDrawer } from "@/components/McpInspectorPanel";
 import { Step1SquadSetup } from "@/components/Step1SquadSetup";
 import { Step2GroupCart, type SharedCartEntry } from "@/components/Step2GroupCart";
 import { Step3WingPool } from "@/components/Step3WingPool";
@@ -548,7 +545,7 @@ export default function Home() {
             : "border-orange-200 bg-white/95 text-zinc-900"
         }`}
       >
-        <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1380px] mx-auto px-4 md:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="w-full max-w-md md:max-w-3xl lg:max-w-5xl mx-auto px-4 md:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`font-bold uppercase tracking-wider shrink-0 ${
@@ -582,10 +579,10 @@ export default function Home() {
         </div>
       </nav>
 
-      <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1380px] mx-auto min-h-screen md:px-6 md:py-5 lg:px-8 lg:py-5 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
-        {/* Left / Main Column */}
+      <div className="w-full max-w-md md:max-w-3xl lg:max-w-5xl mx-auto md:px-6 md:py-5 lg:px-8 lg:py-5">
+        {/* Main Centered Column */}
         <div
-          className={`lg:col-span-7 min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
+          className={`min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
             midnightMode
               ? "bg-zinc-900 text-zinc-100 border border-zinc-800"
               : "bg-white text-zinc-900"
@@ -835,7 +832,7 @@ export default function Home() {
 
               {/* Sticky Bottom Cart Bar on Steps 1-2 */}
               {(currentStep === 1 || currentStep === 2) && sharedCart.length > 0 && (
-                <div className="sticky bottom-14 lg:bottom-4 z-10 rounded-xl bg-[#C2410C] text-white px-4 py-2 shadow-lg flex items-center justify-between gap-3">
+                <div className="sticky bottom-14 z-10 rounded-xl bg-[#C2410C] text-white px-4 py-2 shadow-lg flex items-center justify-between gap-3">
                   <span className="text-xs font-bold">
                     {totalCartItems} {totalCartItems === 1 ? "item" : "items"} · ₹{itemTotal}
                   </span>
@@ -883,13 +880,6 @@ export default function Home() {
             onToggle={() => setInspectorOpen((o) => !o)}
           />
         </div>
-
-        {/* Desktop Right Side Panel (lg+) */}
-        <aside className="hidden lg:block lg:col-span-5 min-w-0">
-          <div className="lg:sticky lg:top-16">
-            <DesktopMcpInspectorPanel logs={mcpLogs} onClear={() => setMcpLogs([])} />
-          </div>
-        </aside>
       </div>
     </div>
   );

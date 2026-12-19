@@ -97,7 +97,7 @@ export function MobileMcpInspectorDrawer({
   onToggle,
 }: MobileMcpInspectorDrawerProps) {
   return (
-    <aside className="lg:hidden sticky bottom-0 z-20 border-t border-zinc-800 bg-zinc-950 text-zinc-100">
+    <aside className="sticky bottom-0 z-20 border-t border-zinc-800 bg-zinc-950 text-zinc-100">
       <div className="flex items-center justify-between px-4 py-1.5">
         <button
           type="button"
