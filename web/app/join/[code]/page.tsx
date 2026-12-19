@@ -1,7 +1,7 @@
 "use client";
 
 import Link from "next/link";
-import { useParams } from "next/navigation";
+import { useParams, useSearchParams } from "next/navigation";
 import { Suspense, useEffect, useState } from "react";
 import {
   OPEN_WING_POOLS,
@@ -30,32 +30,72 @@ function formatTimer(seconds: number): string {
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
+function isCollegeEmailValid(email: string): boolean {
+  return /^[^\s@]+@[^\s@]+\.(edu|ac\.in|edu\.in)$/i.test(email.trim());
+}
+
 function JoinSquadInner() {
   const params = useParams<{ code: string }>();
+  const searchParams = useSearchParams();
   const squadCode = decodeURIComponent(params?.code ?? "H4-WING-B");
+
+  const urlRestaurantId = searchParams.get("restaurantId");
+  const urlRestaurantName =
+    searchParams.get("restaurantName") ?? searchParams.get("restaurant");
+  const urlWing = searchParams.get("wing");
+  const rawClosesAt = Number(searchParams.get("closesAt"));
+  const hasUrlClosesAt = Number.isFinite(rawClosesAt) && rawClosesAt > 1_000_000_000_000;
 
   const fallbackPool = OPEN_WING_POOLS[0];
   const [sessionMeta, setSessionMeta] = useState<SquadSessionMeta>({
     squadCode,
-    wing: fallbackPool.wing,
-    restaurantId: fallbackPool.restaurantId,
-    restaurantName: fallbackPool.restaurantName,
+    wing: urlWing || fallbackPool.wing,
+    restaurantId: urlRestaurantId || fallbackPool.restaurantId,
+    restaurantName: urlRestaurantName || fallbackPool.restaurantName,
     closesAtSeconds: fallbackPool.closesAtSeconds,
   });
 
-  const [secondsLeft, setSecondsLeft] = useState<number>(fallbackPool.closesAtSeconds);
+  const [closesAtMs, setClosesAtMs] = useState<number>(() =>
+    hasUrlClosesAt ? rawClosesAt : Date.now() + fallbackPool.closesAtSeconds * 1000
+  );
+  const [secondsLeft, setSecondsLeft] = useState<number>(() =>
+    hasUrlClosesAt
+      ? Math.max(0, Math.floor((rawClosesAt - Date.now()) / 1000))
+      : fallbackPool.closesAtSeconds
+  );
   const [firstName, setFirstName] = useState<string>("");
-  const [wing, setWing] = useState<string>(fallbackPool.wing);
+  const [wing, setWing] = useState<string>(urlWing || fallbackPool.wing);
 
   useEffect(() => {
     const loaded = loadSquadSessionMeta(squadCode);
-    if (loaded) {
-      setSessionMeta(loaded);
-      setSecondsLeft(loaded.closesAtSeconds);
-      setWing(loaded.wing);
-    }
-  }, [squadCode]);
-  const [verifiedEmail, setVerifiedEmail] = useState<boolean>(true);
+    if (!loaded && !urlRestaurantId && !urlRestaurantName && !urlWing && !hasUrlClosesAt) return;
+    const id = setTimeout(() => {
+      setSessionMeta((prev) => ({
+        squadCode,
+        wing: urlWing || loaded?.wing || prev.wing,
+        restaurantId: urlRestaurantId || loaded?.restaurantId || prev.restaurantId,
+        restaurantName: urlRestaurantName || loaded?.restaurantName || prev.restaurantName,
+        closesAtSeconds: loaded?.closesAtSeconds ?? prev.closesAtSeconds,
+      }));
+      if (hasUrlClosesAt) {
+        setClosesAtMs(rawClosesAt);
+        setSecondsLeft(Math.max(0, Math.floor((rawClosesAt - Date.now()) / 1000)));
+      } else if (loaded?.closesAtSeconds) {
+        const target = Date.now() + loaded.closesAtSeconds * 1000;
+        setClosesAtMs(target);
+        setSecondsLeft(loaded.closesAtSeconds);
+      }
+      if (urlWing) {
+        setWing(urlWing);
+      } else if (loaded?.wing) {
+        setWing(loaded.wing);
+      }
+    }, 0);
+    return () => clearTimeout(id);
+  }, [squadCode, urlRestaurantId, urlRestaurantName, urlWing, hasUrlClosesAt, rawClosesAt]);
+
+  const [collegeEmail, setCollegeEmail] = useState<string>("");
+  const verifiedEmail = isCollegeEmailValid(collegeEmail);
   const [diet, setDiet] = useState<DietPreference>("veg");
   const [budgetCap, setBudgetCap] = useState<number>(150);
   const [mood, setMood] = useState<MoodTag>("spicy");
@@ -63,10 +103,10 @@ function JoinSquadInner() {
 
   useEffect(() => {
     const timer = setInterval(() => {
-      setSecondsLeft((prev) => (prev > 0 ? prev - 1 : 0));
+      setSecondsLeft(Math.max(0, Math.floor((closesAtMs - Date.now()) / 1000)));
     }, 1000);
     return () => clearInterval(timer);
-  }, []);
+  }, [closesAtMs]);
 
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -97,26 +137,26 @@ function JoinSquadInner() {
     <div className="min-h-screen bg-slate-50 text-zinc-900 px-4 py-6">
       <div className="w-full max-w-md mx-auto bg-white rounded-2xl shadow-xl overflow-hidden border border-orange-100">
         {/* Swiggy-Orange Header */}
-        <header className="bg-[#FC8019] text-white px-5 py-4">
+        <header className="bg-[#C2410C] text-white px-5 py-4">
           <div className="flex items-center justify-between gap-2">
             <div>
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-orange-100">
+              <p className="text-xs font-semibold uppercase tracking-wider text-orange-100">
                 Join Hostel Squad
               </p>
               <h1 className="text-lg font-extrabold tracking-tight">{sessionMeta.restaurantName}</h1>
             </div>
-            <div className="rounded-xl bg-white/20 px-2.5 py-1 text-right shrink-0">
-              <div className="text-[9px] font-semibold uppercase text-orange-100">
+            <div className="rounded-xl bg-black/20 px-2.5 py-1 text-right shrink-0">
+              <div className="text-xs font-semibold uppercase text-orange-100">
                 Pool Closes
               </div>
               <div className="font-mono text-sm font-extrabold">{formatTimer(secondsLeft)}</div>
             </div>
           </div>
           <div className="mt-2.5 flex items-center justify-between gap-2 text-xs">
-            <span className="rounded-full bg-white/20 px-2.5 py-0.5 font-mono text-[11px] font-semibold">
+            <span className="rounded-full bg-black/20 px-2.5 py-0.5 font-mono text-xs font-semibold">
               Code: {squadCode}
             </span>
-            <span className="text-[11px] text-orange-50 truncate">{sessionMeta.wing}</span>
+            <span className="text-xs text-orange-50 truncate">{sessionMeta.wing}</span>
           </div>
         </header>
 
@@ -163,22 +203,34 @@ function JoinSquadInner() {
                   />
                 </div>
 
-                {/* College Email Verified Toggle/Badge */}
-                <button
-                  type="button"
-                  onClick={() => setVerifiedEmail((v) => !v)}
-                  aria-pressed={verifiedEmail}
-                  className={`w-full rounded-xl border px-3 py-2 text-left text-xs font-semibold flex items-center justify-between gap-2 cursor-pointer transition-colors ${
-                    verifiedEmail
-                      ? "border-emerald-200 bg-emerald-50 text-emerald-800"
-                      : "border-zinc-200 bg-zinc-50 text-zinc-600"
-                  }`}
-                >
-                  <span>College Email (.edu/.ac.in) Verified</span>
-                  <span className="rounded-full bg-white px-2 py-0.5 text-[10px] font-bold border border-current">
-                    {verifiedEmail ? "Verified ✓" : "Unverified"}
-                  </span>
-                </button>
+                {/* Real College Email Check (.edu / .ac.in) */}
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label htmlFor="join-college-email" className="text-xs font-semibold text-zinc-700">
+                      College Email (.edu / .ac.in)
+                    </label>
+                    <span
+                      className={`rounded-full px-2 py-0.5 text-xs font-bold border ${
+                        verifiedEmail
+                          ? "border-emerald-200 bg-emerald-50 text-emerald-800"
+                          : "border-zinc-200 bg-zinc-50 text-zinc-600"
+                      }`}
+                    >
+                      {verifiedEmail ? "Verified ✓" : "Unverified"}
+                    </span>
+                  </div>
+                  <input
+                    id="join-college-email"
+                    type="email"
+                    value={collegeEmail}
+                    onChange={(e) => setCollegeEmail(e.target.value)}
+                    placeholder="e.g. kabir@iitd.ac.in or name@college.edu"
+                    className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 py-2 text-sm focus:border-[#FC8019] focus:outline-none focus:ring-2 focus:ring-orange-200"
+                  />
+                  <p className="mt-1 text-xs text-zinc-500">
+                    Simulated check; production would use Swiggy Student Rewards login.
+                  </p>
+                </div>
               </div>
 
               {/* Veg / Non-Veg Preference */}
@@ -269,10 +321,13 @@ function JoinSquadInner() {
 
               <button
                 type="submit"
-                className="w-full rounded-xl bg-[#FC8019] px-4 py-3 text-sm font-bold text-white hover:bg-[#e57214] transition-colors shadow-xs cursor-pointer"
+                className="w-full min-h-[44px] rounded-xl bg-[#C2410C] px-4 py-3 text-sm font-bold text-white hover:bg-[#9A3412] transition-colors shadow-xs cursor-pointer"
               >
                 Join Squad &amp; Sync Preferences
               </button>
+              <p className="text-xs text-zinc-500 text-center">
+                Simulated cross-tab sync in this browser (no backend server).
+              </p>
             </form>
           ) : (
             <div className="rounded-2xl border border-emerald-200 bg-emerald-50 p-4 space-y-3 text-center">
@@ -287,9 +342,12 @@ function JoinSquadInner() {
                 {joinedMember.wing}) • {joinedMember.diet.toUpperCase()} • Max ₹
                 {joinedMember.budgetCap} • {joinedMember.mood}
               </p>
+              <p className="text-xs text-zinc-500">
+                Simulated cross-tab sync in this browser (no backend server).
+              </p>
               <Link
                 href="/"
-                className="inline-block w-full rounded-xl bg-[#FC8019] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#e57214] transition-colors"
+                className="inline-flex min-h-[44px] items-center justify-center w-full rounded-xl bg-[#C2410C] px-4 py-2.5 text-sm font-bold text-white hover:bg-[#9A3412] transition-colors"
               >
                 Return to Host View
               </Link>

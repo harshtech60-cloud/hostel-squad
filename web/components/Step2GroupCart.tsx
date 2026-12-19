@@ -30,6 +30,8 @@ interface Step2GroupCartProps {
   sharedCart: SharedCartEntry[];
   itemTotal: number;
   coupons: FoodCoupon[];
+  appliedCouponCode: string | null;
+  onApplyCoupon: (code: string) => void;
   onRefreshCart: () => void;
   onAddDish: (item: MenuItem) => void;
   onChangeQuantity: (menuItemId: string, memberId: string, delta: number) => void;
@@ -47,6 +49,8 @@ export function Step2GroupCart({
   sharedCart,
   itemTotal,
   coupons,
+  appliedCouponCode,
+  onApplyCoupon,
   onRefreshCart,
   onAddDish,
   onChangeQuantity,
@@ -176,7 +180,7 @@ export function Step2GroupCart({
 
         {sharedCart.length === 0 ? (
           <p className="text-xs text-zinc-600">
-            Add dishes above to populate <code>update_food_cart</code> and check coupons.
+            Add dishes above to populate the squad cart and check coupons.
           </p>
         ) : (
           <div className="space-y-2">
@@ -222,18 +226,31 @@ export function Step2GroupCart({
 
         {coupons.length > 0 && (
           <div className="flex flex-wrap gap-2 pt-1">
-            {coupons.map((coupon) => (
-              <span
-                key={coupon.code}
-                className={`rounded-lg border px-2.5 py-1 text-xs font-bold ${
-                  coupon.eligible
-                    ? "bg-emerald-100 border-emerald-300 text-emerald-900"
-                    : "bg-zinc-100 border-zinc-200 text-zinc-700"
-                }`}
-              >
-                {coupon.code}: {coupon.eligible ? "Eligible" : `Min ₹${coupon.minOrderValue}`}
-              </span>
-            ))}
+            {coupons.map((coupon) => {
+              const isApplied = appliedCouponCode === coupon.code;
+              return (
+                <button
+                  key={coupon.code}
+                  type="button"
+                  disabled={!coupon.eligible || isApplied}
+                  onClick={() => onApplyCoupon(coupon.code)}
+                  className={`min-h-[44px] rounded-lg border px-3 py-1 text-xs font-bold transition-colors ${
+                    isApplied
+                      ? "bg-emerald-700 border-emerald-700 text-white"
+                      : coupon.eligible
+                        ? "bg-emerald-100 border-emerald-300 text-emerald-900 hover:bg-emerald-200 cursor-pointer"
+                        : "bg-zinc-100 border-zinc-200 text-zinc-600 opacity-75 cursor-not-allowed"
+                  }`}
+                >
+                  {coupon.code}:{" "}
+                  {isApplied
+                    ? `Applied (-₹${coupon.discountAmount})`
+                    : coupon.eligible
+                      ? `Apply (-₹${coupon.discountAmount})`
+                      : `Min ₹${coupon.minOrderValue}`}
+                </button>
+              );
+            })}
           </div>
         )}
       </section>

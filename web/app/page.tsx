@@ -1,7 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { MobileMcpInspectorDrawer } from "@/components/McpInspectorPanel";
+import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import {
+  DesktopMcpInspectorPanel,
+  MobileMcpInspectorDrawer,
+} from "@/components/McpInspectorPanel";
 import { Step1SquadSetup } from "@/components/Step1SquadSetup";
 import { Step2GroupCart, type SharedCartEntry } from "@/components/Step2GroupCart";
 import { Step3WingPool } from "@/components/Step3WingPool";
@@ -16,6 +19,7 @@ import {
   OPEN_WING_POOLS,
   VERIFIED_GATE_ADDRESSES,
   addDuesEntry,
+  apply_food_coupon,
   assignGateRunner,
   calculateImpactReceipt,
   calculateSoloVsSquad,
@@ -25,6 +29,7 @@ import {
   getWeeklyBudgetStatus,
   get_addresses,
   get_food_cart,
+  get_food_orders,
   place_food_order,
   search_menu,
   search_restaurants,
@@ -50,6 +55,7 @@ import {
   saveSquadSessionMeta,
   subscribeSquadEvents,
 } from "@/lib/squadSync";
+import { computeSplit } from "@/lib/splitMath";
 
 const STEPS = [
   { id: 1, label: "1. Squad", title: "1. Squad", subtitle: "Set preferences & compute Blend Score" },
@@ -70,8 +76,10 @@ export default function Home() {
   const [isLoadingMcp, setIsLoadingMcp] = useState<boolean>(false);
 
   useEffect(() => {
-    if (new Date().getHours() >= 21) {
-      setMidnightMode(true);
+    const hour = new Date().getHours();
+    if (hour >= 21 || hour < 5) {
+      const id = setTimeout(() => setMidnightMode(true), 0);
+      return () => clearTimeout(id);
     }
   }, []);
 
@@ -83,19 +91,23 @@ export default function Home() {
   const [squadCode, setSquadCode] = useState<string>("H4-WING-B-402");
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
   const [joinToast, setJoinToast] = useState<string | null>(null);
-  const [rankedRestaurants, setRankedRestaurants] = useState<
-    Array<{ restaurant: SwiggyRestaurant; blend: BlendScoreResult }>
-  >(() =>
-    CAMPUS_RESTAURANTS.map((restaurant) => {
-      const items = (CAMPUS_MENUS[restaurant.id] ?? []).reduce<MenuItem[]>(
-        (acc, c) => [...acc, ...c.items],
-        []
-      );
-      return {
-        restaurant,
-        blend: computeBlendScore(restaurant, items, DEFAULT_SQUAD_MEMBERS),
-      };
-    }).sort((a, b) => b.blend.score - a.blend.score)
+  const [searchRankedOverride, setSearchRankedOverride] = useState<
+    Array<{ restaurant: SwiggyRestaurant; blend: BlendScoreResult }> | null
+  >(null);
+  const rankedRestaurants = useMemo(
+    () =>
+      searchRankedOverride ??
+      CAMPUS_RESTAURANTS.map((restaurant) => {
+        const items = (CAMPUS_MENUS[restaurant.id] ?? []).reduce<MenuItem[]>(
+          (acc, c) => [...acc, ...c.items],
+          []
+        );
+        return {
+          restaurant,
+          blend: computeBlendScore(restaurant, items, members),
+        };
+      }).sort((a, b) => b.blend.score - a.blend.score),
+    [members, searchRankedOverride]
   );
   const [selectedRestaurant, setSelectedRestaurant] = useState<SwiggyRestaurant>(
     CAMPUS_RESTAURANTS[0]
@@ -111,6 +123,8 @@ export default function Home() {
   const [sharedCart, setSharedCart] = useState<SharedCartEntry[]>([]);
   const [mcpCart, setMcpCart] = useState<FoodCartData | null>(null);
   const [coupons, setCoupons] = useState<FoodCoupon[]>([]);
+  const [appliedCouponCode, setAppliedCouponCode] = useState<string | null>(null);
+  const [appliedCouponDiscount, setAppliedCouponDiscount] = useState<number>(0);
 
   // Step 3: Wing-Pool & Real Fee Splits
   const [selectedPoolId, setSelectedPoolId] = useState<string>(OPEN_WING_POOLS[0].poolId);
@@ -121,14 +135,15 @@ export default function Home() {
     }
     return initial;
   });
-  const [joinedPoolIds, setJoinedPoolIds] = useState<Record<string, boolean>>({
-    [OPEN_WING_POOLS[0].poolId]: true,
-  });
+  const [joinedPoolIds, setJoinedPoolIds] = useState<Record<string, boolean>>({});
+  const [customPoolStarted, setCustomPoolStarted] = useState<boolean>(false);
   const [weeklySpent] = useState<number>(520);
 
   // Step 4: UPI Payment, Confirmation Gate & Live Tracking
   const [splitMode, setSplitMode] = useState<"equal" | "itemized">("itemized");
   const [confirmedByHost, setConfirmedByHost] = useState<boolean>(false);
+  const [hostUpiHandle, setHostUpiHandle] = useState<string>("aarav.h4@okicici");
+  const [orderNotice, setOrderNotice] = useState<string | null>(null);
   const [placedOrder, setPlacedOrder] = useState<PlaceFoodOrderData | null>(null);
   const [paymentData, setPaymentData] = useState<CheckPaymentStatusData | null>(null);
   const [trackingData, setTrackingData] = useState<TrackFoodOrderData | null>(null);
@@ -164,21 +179,6 @@ export default function Home() {
   }, []);
 
   useEffect(() => {
-    setRankedRestaurants(
-      CAMPUS_RESTAURANTS.map((restaurant) => {
-        const items = (CAMPUS_MENUS[restaurant.id] ?? []).reduce<MenuItem[]>(
-          (acc, c) => [...acc, ...c.items],
-          []
-        );
-        return {
-          restaurant,
-          blend: computeBlendScore(restaurant, items, members),
-        };
-      }).sort((a, b) => b.blend.score - a.blend.score)
-    );
-  }, [members]);
-
-  useEffect(() => {
     const timer = setInterval(() => {
       setPoolCountdowns((prev) => {
         const next: Record<string, number> = {};
@@ -201,11 +201,126 @@ export default function Home() {
     });
   }, [squadCode, wing, selectedRestaurant, selectedPoolId, poolCountdowns]);
 
-  const [origin, setOrigin] = useState<string>("http://localhost:3000");
+  const isDemoMode = useSyncExternalStore(
+    () => () => {},
+    () => new URLSearchParams(window.location.search).get("demo") === "1",
+    () => false
+  );
+
+  const handleLoadDemo = async () => {
+    const topRestaurant = rankedRestaurants[0]?.restaurant ?? CAMPUS_RESTAURANTS[0];
+    const topMenu = CAMPUS_MENUS[topRestaurant.id] ?? [];
+    const flatMenuItems = topMenu.flatMap((cat) => cat.items);
+    const pickItem = (idx: number) => flatMenuItems[idx % Math.max(1, flatMenuItems.length)];
+
+    const demoCart: SharedCartEntry[] =
+      flatMenuItems.length > 0
+        ? [
+            {
+              memberId: members[0].id,
+              memberName: members[0].firstName,
+              menu_item_id: pickItem(0).menu_item_id,
+              name: pickItem(0).name,
+              price: pickItem(0).price,
+              quantity: 1,
+            },
+            {
+              memberId: members[1 % members.length].id,
+              memberName: members[1 % members.length].firstName,
+              menu_item_id: pickItem(1).menu_item_id,
+              name: pickItem(1).name,
+              price: pickItem(1).price,
+              quantity: 1,
+            },
+            {
+              memberId: members[2 % members.length].id,
+              memberName: members[2 % members.length].firstName,
+              menu_item_id: pickItem(2).menu_item_id,
+              name: pickItem(2).name,
+              price: pickItem(2).price,
+              quantity: 1,
+            },
+            {
+              memberId: members[0].id,
+              memberName: members[0].firstName,
+              menu_item_id: pickItem(3).menu_item_id,
+              name: pickItem(3).name,
+              price: pickItem(3).price,
+              quantity: 1,
+            },
+          ]
+        : [];
+
+    const matchingPool = OPEN_WING_POOLS.find((p) => p.restaurantId === topRestaurant.id);
+    const pooledDemoEntries: SharedCartEntry[] = matchingPool
+      ? matchingPool.joinedMembers.flatMap((jm) =>
+          jm.items.map((it) => ({
+            memberId: jm.id,
+            memberName: jm.firstName,
+            menu_item_id: it.menu_item_id,
+            name: it.name,
+            price: it.price,
+            quantity: it.quantity,
+          }))
+        )
+      : [];
+    const fullDemoCart = [...demoCart, ...pooledDemoEntries];
+    setActiveView("student");
+    setSelectedRestaurant(topRestaurant);
+    setRestaurantChosen(true);
+    setMenuCategories(topMenu);
+    if (matchingPool) {
+      setSelectedPoolId(matchingPool.poolId);
+      setJoinedPoolIds({ [matchingPool.poolId]: true });
+    } else {
+      setJoinedPoolIds({});
+    }
+    setCustomPoolStarted(false);
+    setAppliedCouponCode(null);
+    setAppliedCouponDiscount(0);
+    setSharedCart(fullDemoCart);
+    setPlacedOrder(null);
+    setPaymentData(null);
+    setTrackingData(null);
+    setCurrentStep(3);
+    setIsLoadingMcp(true);
+    const { cart } = await update_food_cart(
+      {
+        addressId,
+        restaurantId: topRestaurant.id,
+        restaurantName: topRestaurant.name,
+        cartItems: fullDemoCart.map((c) => ({ menu_item_id: c.menu_item_id, quantity: c.quantity })),
+        currentCart: null,
+      },
+      handleMcpLog
+    );
+    setIsLoadingMcp(false);
+    setMcpCart(cart);
+  };
+
+  const [mountEpochMs, setMountEpochMs] = useState<number>(0);
   useEffect(() => {
-    setOrigin(window.location.origin);
+    const id = setTimeout(() => setMountEpochMs(Date.now()), 0);
+    return () => clearTimeout(id);
   }, []);
-  const inviteUrl = `${origin}/join/${encodeURIComponent(squadCode)}`;
+
+  const origin = useSyncExternalStore(
+    () => () => {},
+    () => window.location.origin,
+    () => "http://localhost:3000"
+  );
+  const currentPoolForInvite =
+    OPEN_WING_POOLS.find((p) => p.restaurantId === selectedRestaurant.id) ?? OPEN_WING_POOLS[0];
+  const closesAtEpochMs =
+    (mountEpochMs > 0 ? mountEpochMs : 1700000000000) +
+    currentPoolForInvite.closesAtSeconds * 1000;
+  const inviteQuery = new URLSearchParams({
+    restaurantId: selectedRestaurant.id,
+    restaurantName: selectedRestaurant.name,
+    wing,
+    closesAt: String(closesAtEpochMs),
+  }).toString();
+  const inviteUrl = `${origin}/join/${encodeURIComponent(squadCode)}?${inviteQuery}`;
 
   const selectedAddress =
     VERIFIED_GATE_ADDRESSES.find((a) => a.addressId === addressId) ??
@@ -241,7 +356,7 @@ export default function Home() {
     const { response } = await search_restaurants({ addressId, query: "" }, handleMcpLog);
     setIsLoadingMcp(false);
     if (response.success) {
-      setRankedRestaurants(
+      setSearchRankedOverride(
         response.structuredContent.restaurants
           .map((restaurant) => {
             const items = (CAMPUS_MENUS[restaurant.id] ?? []).reduce<MenuItem[]>(
@@ -261,6 +376,12 @@ export default function Home() {
   const handleSelectRestaurant = async (restaurant: SwiggyRestaurant) => {
     setSelectedRestaurant(restaurant);
     setRestaurantChosen(true);
+    const matchingPool = OPEN_WING_POOLS.find((p) => p.restaurantId === restaurant.id);
+    setSelectedPoolId(matchingPool ? matchingPool.poolId : "");
+    setJoinedPoolIds({});
+    setCustomPoolStarted(false);
+    setAppliedCouponCode(null);
+    setAppliedCouponDiscount(0);
     setSharedCart([]);
     setMcpCart(null);
     setCurrentStep(2);
@@ -373,6 +494,25 @@ export default function Home() {
     await syncCart(nextCart);
   };
 
+  const handleApplyCoupon = async (couponCode: string) => {
+    setIsLoadingMcp(true);
+    const { response, cart } = await apply_food_coupon(
+      {
+        couponCode,
+        cartId: mcpCart?.cartId,
+        addressId,
+        currentCart: mcpCart,
+      },
+      handleMcpLog
+    );
+    setIsLoadingMcp(false);
+    if (response.success && response.structuredContent.applied) {
+      setMcpCart(cart);
+      setAppliedCouponCode(response.structuredContent.couponCode);
+      setAppliedCouponDiscount(response.structuredContent.discountAmount);
+    }
+  };
+
   const handleRefreshCart = async () => {
     setIsLoadingMcp(true);
     const { cart } = await get_food_cart({ addressId, currentCart: mcpCart }, handleMcpLog);
@@ -380,44 +520,79 @@ export default function Home() {
     setIsLoadingMcp(false);
   };
 
-  const activePool =
-    OPEN_WING_POOLS.find((p) => p.poolId === selectedPoolId) ?? OPEN_WING_POOLS[0];
-  const isJoinedActivePool = Boolean(joinedPoolIds[activePool.poolId]);
-  const poolMemberCount =
-    members.length + (isJoinedActivePool ? activePool.joinedMembers.length : 0);
+  const handleTogglePool = async (poolId: string) => {
+    const pool = OPEN_WING_POOLS.find((p) => p.poolId === poolId);
+    if (!pool || pool.restaurantId !== selectedRestaurant.id) return;
 
-  const itemTotal = sharedCart.reduce((sum, entry) => sum + entry.price * entry.quantity, 0);
-  const soloVsSquad = calculateSoloVsSquad(
-    itemTotal,
-    activePool.deliveryFee,
-    activePool.platformFee,
-    poolMemberCount
+    const wasJoined = Boolean(joinedPoolIds[poolId]);
+    const pooledIds = new Set(pool.joinedMembers.map((jm) => jm.id));
+    const baseCart = sharedCart.filter((entry) => !pooledIds.has(entry.memberId));
+
+    const nextCart: SharedCartEntry[] = wasJoined
+      ? baseCart
+      : [
+          ...baseCart,
+          ...pool.joinedMembers.flatMap((jm) =>
+            jm.items.map((it) => ({
+              memberId: jm.id,
+              memberName: jm.firstName,
+              menu_item_id: it.menu_item_id,
+              name: it.name,
+              price: it.price,
+              quantity: it.quantity,
+            }))
+          ),
+        ];
+
+    setSelectedPoolId(poolId);
+    setJoinedPoolIds((prev) => ({ ...prev, [poolId]: !wasJoined }));
+    setSharedCart(nextCart);
+    await syncCart(nextCart);
+  };
+
+  const activePool =
+    OPEN_WING_POOLS.find((p) => p.restaurantId === selectedRestaurant.id) ?? null;
+  const isJoinedActivePool = activePool ? Boolean(joinedPoolIds[activePool.poolId]) : false;
+  const allPayers =
+    isJoinedActivePool && activePool ? [...members, ...activePool.joinedMembers] : members;
+  const deliveryFee = activePool?.deliveryFee ?? 40;
+  const platformFee = activePool?.platformFee ?? 18;
+
+  const itemTotal = sharedCart.reduce(
+    (sum, entry) => sum + entry.price * entry.quantity,
+    0
   );
 
-  const totalFees = activePool.deliveryFee + activePool.platformFee;
-  const squadTotalOrder = itemTotal + totalFees;
-  const memberShares = members.map((member, idx) => {
-    const memberItemsTotal = sharedCart
-      .filter((e) => e.memberId === member.id)
-      .reduce((sum, e) => sum + e.price * e.quantity, 0);
-    const feeShare = Math.round((totalFees / Math.max(1, poolMemberCount)) * 100) / 100;
-    const equalItemShare = Math.floor(itemTotal / Math.max(1, members.length));
-    const equalRemainder = itemTotal - equalItemShare * members.length;
-    const amount =
-      splitMode === "equal"
-        ? Math.round(equalItemShare + (idx < equalRemainder ? 1 : 0) + feeShare)
-        : Math.round(memberItemsTotal + feeShare);
-    return { member, amount };
+  const squadSplit = computeSplit({
+    items: sharedCart,
+    payers: allPayers,
+    deliveryFee,
+    platformFee,
+    couponDiscount: appliedCouponDiscount,
+    mode: splitMode,
   });
+  const realPayerCount =
+    squadSplit.shares.length > 0 ? squadSplit.shares.length : Math.max(1, members.length);
+  const soloVsSquad = calculateSoloVsSquad(
+    itemTotal,
+    deliveryFee,
+    platformFee,
+    realPayerCount
+  );
+  const squadTotalOrder = squadSplit.orderTotal;
+  const memberShares = squadSplit.shares.map((share) => ({
+    member: share.payer,
+    amount: share.amount,
+  }));
 
   const avgMemberShare =
     memberShares.length > 0
       ? Math.round(memberShares.reduce((s, m) => s + m.amount, 0) / memberShares.length)
       : 0;
   const weeklyBudget = getWeeklyBudgetStatus(weeklySpent, avgMemberShare);
-  const gateRunner = assignGateRunner([...members, ...activePool.joinedMembers], gateRotation);
+  const gateRunner = assignGateRunner(allPayers, gateRotation);
   const impactReceipt = calculateImpactReceipt({
-    ordersBatched: poolMemberCount,
+    ordersBatched: squadSplit.shares.length,
     rupeesSaved: soloVsSquad.totalSaved,
     minsSavedPerOrder: selectedAddress.etaSavedMins,
   });
@@ -426,7 +601,8 @@ export default function Home() {
     rankedRestaurants.find((r) => r.restaurant.id === selectedRestaurant.id)?.blend ??
     rankedRestaurants[0].blend;
 
-  const handlePlaceSquadOrder = async () => {
+  const handlePlaceSquadOrder = async (simulateTimeout = false) => {
+    setOrderNotice(null);
     setIsLoadingMcp(true);
     const orderRes = await place_food_order(
       {
@@ -435,11 +611,33 @@ export default function Home() {
         confirmedByHost,
         currentCart: mcpCart,
         totalAmount: squadTotalOrder,
-        upiHandle: "hostelsquad@okicici",
-        note: `Pool ${activePool.poolId} at ${selectedAddress.label}`,
+        memberShares: squadSplit.shares.map((s) => ({
+          memberId: s.payer.id,
+          firstName: s.payer.firstName,
+          wing: s.payer.wing,
+          amount: s.amount,
+        })),
+        upiHandle: hostUpiHandle,
+        note: `Pool ${activePool?.poolId ?? "squad-only"} at ${selectedAddress.label}`,
+        ...(simulateTimeout ? { simulateTimeout: true } : {}),
       },
       handleMcpLog
     );
+
+    if (!orderRes.response.success && orderRes.response.error?.code === "GATEWAY_TIMEOUT") {
+      const ordersRes = await get_food_orders(
+        { addressId, activeOnly: true },
+        handleMcpLog
+      );
+      const found = ordersRes.response.structuredContent.orders[0];
+      setOrderNotice(
+        found
+          ? `Order request timed out — checked active orders via get_food_orders (found ${found.orderId}) instead of retrying.`
+          : "Order request timed out — checked active orders via get_food_orders instead of retrying."
+      );
+      setIsLoadingMcp(false);
+      return;
+    }
 
     if (orderRes.response.success) {
       setPlacedOrder(orderRes.response.structuredContent);
@@ -458,6 +656,7 @@ export default function Home() {
       if (trackRes.response.success) {
         setTrackingData(trackRes.response.structuredContent);
       }
+      await get_food_orders({ addressId, activeOnly: true }, handleMcpLog);
     }
     setIsLoadingMcp(false);
   };
@@ -532,6 +731,7 @@ export default function Home() {
 
   return (
     <div
+      data-theme={midnightMode ? "midnight" : "light"}
       className={`min-h-screen overflow-x-hidden transition-colors ${
         midnightMode ? "bg-zinc-950 text-zinc-100" : "bg-slate-50 text-zinc-900"
       }`}
@@ -545,7 +745,7 @@ export default function Home() {
             : "border-orange-200 bg-white/95 text-zinc-900"
         }`}
       >
-        <div className="w-full max-w-md md:max-w-3xl lg:max-w-5xl mx-auto px-4 md:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1380px] mx-auto px-3.5 md:px-6 lg:px-8 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`font-bold uppercase tracking-wider shrink-0 ${
@@ -572,57 +772,65 @@ export default function Home() {
             <span>
               Total: <strong className="font-extrabold">₹{itemTotal}</strong>
             </span>
-            <span className={midnightMode ? "text-emerald-400 font-bold" : "text-emerald-700 font-bold"}>
-              Saved: ₹{soloVsSquad.totalSaved}
-            </span>
+            {itemTotal > 0 && (
+              <span className={midnightMode ? "text-emerald-400 font-bold" : "text-emerald-700 font-bold"}>
+                You save ₹{soloVsSquad.totalSaved} each
+              </span>
+            )}
           </div>
         </div>
       </nav>
 
-      <div className="w-full max-w-md md:max-w-3xl lg:max-w-5xl mx-auto md:px-6 md:py-5 lg:px-8 lg:py-5">
-        {/* Main Centered Column */}
+      <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1380px] mx-auto md:px-6 md:py-5 lg:px-8 lg:py-5 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+        {/* Main Column */}
         <div
-          className={`min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
+          className={`lg:col-span-8 min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
             midnightMode
               ? "bg-zinc-900 text-zinc-100 border border-zinc-800"
               : "bg-white text-zinc-900"
           }`}
         >
-          <header className="bg-[#C2410C] text-white px-4 sm:px-5 pt-4 sm:pt-5 pb-4 shadow-sm">
-            <div className="flex items-center justify-between gap-3">
-              <div className="min-w-0">
-                <p className="text-xs font-semibold uppercase tracking-wider text-orange-100 truncate">
-                  Swiggy Food MCP • {MCP_SIMULATION_LABEL}
-                </p>
-                <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Hostel Squad</h1>
+          <header className="bg-[#C2410C] text-white px-3.5 sm:px-5 py-2.5 sm:py-3.5 shadow-sm">
+            <div className="flex items-center justify-between gap-2">
+              <div className="min-w-0 flex items-center gap-2">
+                <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">
+                  Hostel Squad
+                </h1>
+                <span className="hidden sm:inline-block rounded-full bg-black/20 px-2 py-0.5 text-xs font-semibold text-orange-100">
+                  {MCP_SIMULATION_LABEL}
+                </span>
               </div>
 
-              <button
-                type="button"
-                onClick={() => setMidnightMode((m) => !m)}
-                aria-pressed={midnightMode}
-                className={`min-h-[44px] rounded-full px-3 text-xs font-bold cursor-pointer transition-colors shrink-0 whitespace-nowrap ${
-                  midnightMode
-                    ? "bg-zinc-950 text-amber-300 border border-amber-400/50"
-                    : "bg-black/20 text-white hover:bg-black/30"
-                }`}
-              >
-                <span className="sm:hidden">🌙 9 PM+</span>
-                <span className="hidden sm:inline">🌙 Midnight Mode (9 PM+)</span>
-              </button>
+              <div className="flex items-center gap-1.5 shrink-0">
+                {isDemoMode && (
+                  <button
+                    type="button"
+                    onClick={() => void handleLoadDemo()}
+                    className="min-h-[44px] rounded-full bg-white px-3 text-xs font-bold text-[#9A3412] hover:bg-orange-50 cursor-pointer transition-colors whitespace-nowrap"
+                  >
+                    Load demo data
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => setMidnightMode((m) => !m)}
+                  aria-pressed={midnightMode}
+                  aria-label="Toggle Midnight Mode (Extra)"
+                  title="Midnight Mode (9 PM+) · Extra"
+                  className={`min-h-[44px] min-w-[44px] rounded-full px-2.5 text-xs font-bold cursor-pointer transition-colors shrink-0 inline-flex items-center justify-center gap-1 ${
+                    midnightMode
+                      ? "bg-zinc-950 text-amber-300 border border-amber-400/50"
+                      : "bg-black/20 text-white hover:bg-black/30"
+                  }`}
+                >
+                  <span aria-hidden="true">🌙</span>
+                  <span className="hidden sm:inline">Extra</span>
+                </button>
+              </div>
             </div>
 
-            <div className="mt-2 flex flex-wrap items-center gap-1.5">
-              <span className="inline-block rounded-full bg-black/20 px-2.5 py-0.5 text-xs font-semibold text-white">
-                For Hostel Wings &amp; PG/Flat Clusters
-              </span>
-              <span className="inline-block rounded-full bg-emerald-950/60 px-2.5 py-0.5 text-xs font-semibold text-emerald-100">
-                College-email verified · Room numbers hidden
-              </span>
-            </div>
-
-            {/* Top-Level View Switcher: Student App | Swiggy Ops View */}
-            <div className="mt-3 grid grid-cols-2 gap-1.5 rounded-xl bg-black/20 p-1.5">
+            {/* Top-Level View Switcher: Student App | Ops View */}
+            <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-black/20 p-1">
               <button
                 type="button"
                 onClick={() => setActiveView("student")}
@@ -643,105 +851,44 @@ export default function Home() {
                     : "text-white hover:bg-white/10"
                 }`}
               >
-                Swiggy Ops View
+                Ops View
               </button>
             </div>
 
-            {/* Compact Weekly Budget Guardrail Bar */}
-            <div
-              className={`mt-3 rounded-xl px-3 py-2 text-xs border ${
-                weeklyBudget.warningLevel === "exceeded" || weeklyBudget.warningLevel === "warning"
-                  ? "bg-amber-50 border-amber-200 text-amber-950"
-                  : "bg-black/20 border-white/20 text-white"
-              }`}
-            >
-              <div className="flex items-center justify-between font-bold gap-2 flex-wrap">
-                <span>Weekly Budget Guardrail (₹875/wk from ₹3,500/mo allowance)</span>
-                <span className="shrink-0">
-                  ₹{weeklyBudget.projectedTotal} / ₹{weeklyBudget.weeklyLimit}
-                </span>
-              </div>
-              <div className="mt-1.5 h-1.5 w-full rounded-full bg-black/20 overflow-hidden">
-                <div
-                  className={`h-full rounded-full transition-all ${
-                    weeklyBudget.warningLevel === "exceeded" ||
-                    weeklyBudget.warningLevel === "warning"
-                      ? "bg-amber-600"
-                      : "bg-emerald-300"
-                  }`}
-                  style={{
-                    width: `${Math.min(
-                      100,
-                      Math.round((weeklyBudget.projectedTotal / weeklyBudget.weeklyLimit) * 100)
-                    )}%`,
-                  }}
-                />
-              </div>
-            </div>
-
+            {/* Slim Stepper showing only the current step's name */}
             {activeView === "student" && (
-              <div className="mt-3">
-                <div className="h-1.5 w-full rounded-full bg-white/25 overflow-hidden">
+              <div className="mt-2 flex items-center gap-3">
+                <span className="text-xs font-bold text-white whitespace-nowrap">
+                  Step {currentStep} of {STEPS.length} · {activeStepMeta.label.replace(/^\d+\.\s*/, "")}
+                </span>
+                <div className="h-1.5 flex-1 rounded-full bg-white/25 overflow-hidden">
                   <div
                     className="h-full rounded-full bg-white transition-all duration-300"
                     style={{ width: `${progressPercent}%` }}
                   />
                 </div>
-                <div className="mt-2.5 grid grid-cols-2 sm:grid-cols-4 gap-1.5">
-                  {STEPS.map((step) => {
-                    const isActive = step.id === currentStep;
-                    const isDone = step.id < currentStep;
-                    const isLocked =
-                      (step.id >= 2 && !restaurantChosen) ||
-                      (step.id >= 3 && sharedCart.length === 0);
-                    return (
-                      <button
-                        key={step.id}
-                        type="button"
-                        disabled={isLocked}
-                        onClick={() => setCurrentStep(step.id)}
-                        className={`min-h-[44px] rounded-lg px-2.5 py-2 text-left transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
-                          isActive
-                            ? "bg-white text-[#9A3412] shadow-xs"
-                            : isDone
-                              ? "bg-black/20 text-white hover:bg-black/30"
-                              : "bg-black/10 text-orange-50 hover:bg-black/20"
-                        }`}
-                      >
-                        <div className="text-xs font-bold leading-tight whitespace-nowrap">
-                          {step.label}
-                        </div>
-                      </button>
-                    );
-                  })}
-                </div>
+                {isLoadingMcp && (
+                  <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs font-bold text-white animate-pulse shrink-0">
+                    Syncing…
+                  </span>
+                )}
               </div>
             )}
           </header>
 
           {activeView === "ops" ? (
-            <SwiggyOpsView />
+            <div className="ops-surface">
+              <SwiggyOpsView />
+            </div>
           ) : (
-            <main className="flex-1 px-5 py-5 flex flex-col gap-4">
-              <div className="flex items-center justify-between gap-2">
-                <div>
-                  <h2 className="text-lg font-bold">{activeStepMeta.title}</h2>
-                  <p className="text-sm text-zinc-500">{activeStepMeta.subtitle}</p>
-                </div>
-                {isLoadingMcp && (
-                  <span className="rounded-full bg-orange-100 border border-orange-300 px-3 py-1 text-xs font-bold text-[#9A3412] animate-pulse shrink-0">
-                    MCP Syncing...
-                  </span>
-                )}
-              </div>
+            <main className="flex-1 px-3.5 sm:px-5 py-3 sm:py-4 flex flex-col gap-3 sm:gap-4">
 
               {joinToast && (
                 <div
                   role="status"
-                  className="rounded-xl bg-emerald-900 text-white px-3.5 py-2.5 text-xs font-semibold flex items-center justify-between"
+                  className="rounded-xl bg-emerald-900 text-white px-3.5 py-2.5 text-xs font-semibold"
                 >
                   <span>{joinToast}</span>
-                  <span className="text-emerald-200 text-xs font-mono">BroadcastChannel</span>
                 </div>
               )}
 
@@ -779,6 +926,8 @@ export default function Home() {
                   sharedCart={sharedCart}
                   itemTotal={itemTotal}
                   coupons={coupons}
+                  appliedCouponCode={appliedCouponCode}
+                  onApplyCoupon={handleApplyCoupon}
                   onRefreshCart={handleRefreshCart}
                   onAddDish={handleAddDish}
                   onChangeQuantity={handleChangeQuantity}
@@ -787,14 +936,15 @@ export default function Home() {
 
               {currentStep === 3 && (
                 <Step3WingPool
-                  selectedPoolId={selectedPoolId}
+                  selectedRestaurantId={selectedRestaurant.id}
+                  selectedRestaurantName={selectedRestaurant.name}
+                  selectedPoolId={activePool?.poolId ?? ""}
                   poolCountdowns={poolCountdowns}
                   joinedPoolIds={joinedPoolIds}
-                  onTogglePool={(poolId) => {
-                    setSelectedPoolId(poolId);
-                    setJoinedPoolIds((prev) => ({ ...prev, [poolId]: !prev[poolId] }));
-                  }}
-                  poolMemberCount={poolMemberCount}
+                  onTogglePool={(poolId) => void handleTogglePool(poolId)}
+                  customPoolStarted={customPoolStarted}
+                  onStartCustomPool={() => setCustomPoolStarted(true)}
+                  poolMemberCount={realPayerCount}
                   soloVsSquad={soloVsSquad}
                   weeklyBudget={weeklyBudget}
                 />
@@ -804,14 +954,19 @@ export default function Home() {
                 <Step4CheckoutTracking
                   placedOrder={placedOrder}
                   squadTotalOrder={squadTotalOrder}
+                  dropZoneLabel={selectedAddress.label}
                   splitMode={splitMode}
                   onChangeSplitMode={setSplitMode}
                   memberShares={memberShares}
                   confirmedByHost={confirmedByHost}
                   onToggleConfirmedByHost={setConfirmedByHost}
+                  hostUpiHandle={hostUpiHandle}
+                  onChangeHostUpiHandle={setHostUpiHandle}
+                  orderNotice={orderNotice}
                   canPlaceOrder={sharedCart.length > 0 && mcpCart !== null}
                   isLoadingMcp={isLoadingMcp}
-                  onPlaceSquadOrder={handlePlaceSquadOrder}
+                  onPlaceSquadOrder={() => void handlePlaceSquadOrder(false)}
+                  onSimulateTimeoutOrder={() => void handlePlaceSquadOrder(true)}
                   paymentData={paymentData}
                   onMarkMemberPaid={handleMarkMemberPaid}
                   gateRunner={gateRunner}
@@ -832,7 +987,7 @@ export default function Home() {
 
               {/* Sticky Bottom Cart Bar on Steps 1-2 */}
               {(currentStep === 1 || currentStep === 2) && sharedCart.length > 0 && (
-                <div className="sticky bottom-14 z-10 rounded-xl bg-[#C2410C] text-white px-4 py-2 shadow-lg flex items-center justify-between gap-3">
+                <div className="sticky bottom-14 lg:bottom-4 z-10 rounded-xl bg-[#C2410C] text-white px-4 py-2 shadow-lg flex items-center justify-between gap-3">
                   <span className="text-xs font-bold">
                     {totalCartItems} {totalCartItems === 1 ? "item" : "items"} · ₹{itemTotal}
                   </span>
@@ -880,6 +1035,13 @@ export default function Home() {
             onToggle={() => setInspectorOpen((o) => !o)}
           />
         </div>
+
+        {/* Desktop Side Panel (lg+) */}
+        <aside className="hidden lg:block lg:col-span-4 min-w-0">
+          <div className="lg:sticky lg:top-16">
+            <DesktopMcpInspectorPanel logs={mcpLogs} onClear={() => setMcpLogs([])} />
+          </div>
+        </aside>
       </div>
     </div>
   );

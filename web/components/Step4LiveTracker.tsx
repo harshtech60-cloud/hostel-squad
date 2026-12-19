@@ -3,8 +3,9 @@
 import { useEffect, useState } from "react";
 import { ConfettiBurst } from "@/components/ConfettiBurst";
 import { useCountUp } from "@/components/useCountUp";
-import type {
-  CheckPaymentStatusData,
+import {
+  formatPaymentStatus,
+  type CheckPaymentStatusData,
   DuesEntry,
   GateRunnerAssignment,
   ImpactReceipt,
@@ -147,7 +148,7 @@ export function Step4LiveTracker({
           <div>
             <span className="text-xs font-bold uppercase text-[#9A3412]">UPI Split Status</span>
             <h3 className="text-sm font-extrabold text-zinc-900">
-              {paymentData?.overallStatus ?? placedOrder.status}
+              {formatPaymentStatus(paymentData?.overallStatus ?? placedOrder.status)}
             </h3>
           </div>
           {placedOrder.upiIntentUrl && (
@@ -179,7 +180,7 @@ export function Step4LiveTracker({
                         : "bg-amber-100 text-amber-900"
                     }`}
                   >
-                    {pm.status}
+                    {formatPaymentStatus(pm.status)}
                   </span>
                   {pm.status !== "PAID" && (
                     <button
@@ -203,9 +204,14 @@ export function Step4LiveTracker({
       <section className="lg:col-span-6 rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <span className="text-xs font-bold uppercase text-emerald-800">
-              Gate Runner Assigned
-            </span>
+            <div className="flex items-center gap-1.5">
+              <span className="text-xs font-bold uppercase text-emerald-800">
+                Gate Runner Assigned
+              </span>
+              <span className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-xs font-semibold text-zinc-600">
+                Extra
+              </span>
+            </div>
             <p className="text-xs font-bold text-zinc-900 mt-0.5">
               Gate Runner: {gateRunner.collectorFirstName} ({gateRunner.collectorWing}) · Handover
               PIN: <span className="font-mono text-[#9A3412]">{gateRunner.handoverCode}</span>

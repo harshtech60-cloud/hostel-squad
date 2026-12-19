@@ -1,32 +1,38 @@
 "use client";
 
+import { EvidenceChip } from "@/components/EvidenceChip";
 import { Step4LiveTracker } from "@/components/Step4LiveTracker";
 import type {
   CheckPaymentStatusData,
   DuesEntry,
   GateRunnerAssignment,
   ImpactReceipt,
-  MemberPreferences,
   PlaceFoodOrderData,
+  SquadSplitPayer,
   TrackFoodOrderData,
 } from "@/lib/swiggyMcpMock";
 
 interface MemberShareItem {
-  member: MemberPreferences;
+  member: SquadSplitPayer;
   amount: number;
 }
 
 interface Step4CheckoutTrackingProps {
   placedOrder: PlaceFoodOrderData | null;
   squadTotalOrder: number;
+  dropZoneLabel: string;
   splitMode: "equal" | "itemized";
   onChangeSplitMode: (mode: "equal" | "itemized") => void;
   memberShares: MemberShareItem[];
   confirmedByHost: boolean;
   onToggleConfirmedByHost: (checked: boolean) => void;
+  hostUpiHandle: string;
+  onChangeHostUpiHandle: (upiHandle: string) => void;
+  orderNotice: string | null;
   canPlaceOrder: boolean;
   isLoadingMcp: boolean;
   onPlaceSquadOrder: () => void;
+  onSimulateTimeoutOrder: () => void;
   paymentData: CheckPaymentStatusData | null;
   onMarkMemberPaid: (memberId: string) => void;
   gateRunner: GateRunnerAssignment;
@@ -45,14 +51,19 @@ interface Step4CheckoutTrackingProps {
 export function Step4CheckoutTracking({
   placedOrder,
   squadTotalOrder,
+  dropZoneLabel,
   splitMode,
   onChangeSplitMode,
   memberShares,
   confirmedByHost,
   onToggleConfirmedByHost,
+  hostUpiHandle,
+  onChangeHostUpiHandle,
+  orderNotice,
   canPlaceOrder,
   isLoadingMcp,
   onPlaceSquadOrder,
+  onSimulateTimeoutOrder,
   paymentData,
   onMarkMemberPaid,
   gateRunner,
@@ -71,11 +82,17 @@ export function Step4CheckoutTracking({
     <div className="flex flex-col gap-4">
       {!placedOrder ? (
         <section className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
-          <div className="flex items-center justify-between">
+          <div className="flex items-center justify-between gap-2 flex-wrap">
             <h3 className="text-sm font-bold text-zinc-900">Auto-Split UPI Checkout</h3>
             <span className="text-xs font-extrabold text-[#9A3412]">
               Total: ₹{squadTotalOrder}
             </span>
+          </div>
+          <div className="flex flex-wrap gap-1.5">
+            <EvidenceChip id="paymentFriction" />
+            <EvidenceChip id="hostChases" />
+            <EvidenceChip id="waitFirst" />
+            <EvidenceChip id="wantAutoSplit" />
           </div>
 
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-100 p-1.5">
@@ -114,6 +131,21 @@ export function Step4CheckoutTracking({
             ))}
           </div>
 
+          {/* Host UPI Handle */}
+          <div>
+            <label htmlFor="host-upi-handle" className="block text-xs font-semibold text-zinc-700 mb-1">
+              Host UPI Handle
+            </label>
+            <input
+              id="host-upi-handle"
+              type="text"
+              value={hostUpiHandle}
+              onChange={(e) => onChangeHostUpiHandle(e.target.value)}
+              placeholder="e.g. aarav.h4@okicici"
+              className="w-full min-h-[44px] rounded-xl border border-zinc-200 px-3 text-xs font-mono text-zinc-900 focus:border-[#FC8019] focus:outline-none"
+            />
+          </div>
+
           {/* Host Confirmation Gate */}
           <label className="min-h-[44px] flex items-center gap-2.5 rounded-xl border border-orange-200 bg-orange-50/50 p-3 text-xs font-semibold text-zinc-800 cursor-pointer">
             <input
@@ -123,7 +155,7 @@ export function Step4CheckoutTracking({
               className="accent-[#C2410C] h-5 w-5"
             />
             <span>
-              Confirm consolidated squad order (<code>confirmedByHost: true</code>)
+              I confirm this order of ₹{squadTotalOrder} to {dropZoneLabel}
             </span>
           </label>
 
@@ -133,14 +165,30 @@ export function Step4CheckoutTracking({
             </p>
           )}
 
-          <button
-            type="button"
-            onClick={onPlaceSquadOrder}
-            disabled={!confirmedByHost || !canPlaceOrder || isLoadingMcp}
-            className="w-full min-h-[44px] rounded-xl bg-[#C2410C] py-3 text-sm font-bold text-white hover:bg-[#9A3412] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-          >
-            Place Squad Order via Food MCP
-          </button>
+          {orderNotice && (
+            <p className="text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2">
+              {orderNotice}
+            </p>
+          )}
+
+          <div className="flex flex-col sm:flex-row gap-2">
+            <button
+              type="button"
+              onClick={onPlaceSquadOrder}
+              disabled={!confirmedByHost || !canPlaceOrder || isLoadingMcp}
+              className="flex-1 min-h-[44px] rounded-xl bg-[#C2410C] py-3 px-4 text-sm font-bold text-white hover:bg-[#9A3412] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            >
+              {isLoadingMcp ? "Placing Order..." : "Place Squad Order via Food MCP"}
+            </button>
+            <button
+              type="button"
+              onClick={onSimulateTimeoutOrder}
+              disabled={!confirmedByHost || !canPlaceOrder || isLoadingMcp}
+              className="min-h-[44px] rounded-xl border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+            >
+              Simulate Timeout
+            </button>
+          </div>
         </section>
       ) : (
         <Step4LiveTracker

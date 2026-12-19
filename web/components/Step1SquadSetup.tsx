@@ -1,6 +1,7 @@
 "use client";
 
-import Link from "next/link";
+import { useState } from "react";
+import { EvidenceChip } from "@/components/EvidenceChip";
 import { SquadQrCode } from "@/components/SquadQrCode";
 import {
   VERIFIED_GATE_ADDRESSES,
@@ -66,10 +67,16 @@ export function Step1SquadSetup({
   onSearchRestaurants,
   onSelectRestaurant,
 }: Step1SquadSetupProps) {
+  const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex flex-col gap-3 sm:gap-4">
       {/* 1. Living Setup + Verified Gate Drop Zone + QR Invite */}
-      <section className="rounded-2xl border border-orange-200 bg-orange-50/90 p-4 space-y-4 text-zinc-900">
+      <section className="rounded-2xl border border-orange-200 bg-orange-50/90 p-3 sm:p-4 space-y-3 sm:space-y-4 text-zinc-900">
+        <div className="flex items-center gap-1.5 flex-wrap">
+          <EvidenceChip id="groupOften" />
+          <EvidenceChip id="pgFlat" />
+        </div>
         <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white p-1.5 border border-orange-200">
           <button
             type="button"
@@ -105,13 +112,13 @@ export function Step1SquadSetup({
               Saves ~{selectedAddress.etaSavedMins}m gate wait
             </span>
           </div>
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 sm:gap-3">
             {VERIFIED_GATE_ADDRESSES.filter((a) => a.setup === livingSetup).map((addr) => (
               <button
                 key={addr.addressId}
                 type="button"
                 onClick={() => onSelectAddress(addr.addressId)}
-                className={`min-h-[44px] rounded-xl border p-3 text-left cursor-pointer transition-colors ${
+                className={`min-h-[44px] rounded-xl border p-2.5 sm:p-3 text-left cursor-pointer transition-colors ${
                   addressId === addr.addressId
                     ? "border-[#FC8019] bg-white ring-2 ring-orange-200"
                     : "border-zinc-200 bg-white hover:border-orange-300"
@@ -127,8 +134,8 @@ export function Step1SquadSetup({
         </div>
 
         {/* Real QR Invite Card */}
-        <div className="rounded-xl border border-orange-200 bg-white p-3.5 flex flex-col sm:flex-row items-center gap-3.5">
-          <SquadQrCode url={inviteUrl} size={92} />
+        <div className="rounded-xl border border-orange-200 bg-white p-2.5 sm:p-3.5 flex flex-row items-center gap-3">
+          <SquadQrCode url={inviteUrl} size={68} />
           <div className="flex-1 min-w-0 space-y-2 w-full">
             <div className="flex items-center justify-between gap-2">
               <span className="text-xs font-bold text-zinc-900">Scan or Share Join Link</span>
@@ -150,83 +157,104 @@ export function Step1SquadSetup({
                 {copiedLink ? "Copied!" : "Copy"}
               </button>
             </div>
-            <Link
-              href={`/join/${encodeURIComponent(squadCode)}`}
+            <a
+              href={inviteUrl}
               target="_blank"
+              rel="noreferrer"
               className="inline-flex min-h-[44px] items-center text-xs font-bold text-[#9A3412] hover:underline"
             >
               Open /join/{squadCode} in new tab →
-            </Link>
+            </a>
+            <p className="text-xs text-zinc-600">
+              Prototype: live sync works between tabs of the same browser. Production would use a
+              realtime backend.
+            </p>
           </div>
         </div>
       </section>
 
-      {/* 2. Squad Member Preferences — Symmetrical 3-Column Row on Tablet/Desktop */}
-      <section className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
+      {/* 2. Squad Member Preferences — Compact Rows, Expand One at a Time */}
+      <section className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-3 sm:p-4 space-y-2.5">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <h3 className="text-sm font-bold text-zinc-900">
             Squad Preferences ({members.length})
           </h3>
           <span className="text-xs font-semibold text-emerald-800">
-            Room number never stored
+            Room numbers hidden
           </span>
         </div>
 
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-3">
-          {members.map((member) => (
-            <div
-              key={member.id}
-              className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 flex flex-col justify-between gap-2.5"
-            >
-              <div className="space-y-1">
-                <div className="flex items-center justify-between gap-1.5 flex-wrap">
-                  <span className="text-xs font-bold text-zinc-900">{member.firstName}</span>
-                  {member.verifiedEmail && (
-                    <span className="rounded-full bg-emerald-100 border border-emerald-300 px-2 py-0.5 text-xs font-bold text-emerald-900">
-                      .edu
+        <div className="space-y-2">
+          {members.map((member) => {
+            const isExpanded = expandedMemberId === member.id;
+            return (
+              <div
+                key={member.id}
+                className="rounded-xl border border-zinc-200 bg-zinc-50 overflow-hidden"
+              >
+                <button
+                  type="button"
+                  onClick={() =>
+                    setExpandedMemberId((prev) => (prev === member.id ? null : member.id))
+                  }
+                  aria-expanded={isExpanded}
+                  className="w-full min-h-[44px] px-3 py-2 flex items-center justify-between gap-2 text-left cursor-pointer"
+                >
+                  <div className="min-w-0 flex items-center gap-2">
+                    <span className="text-xs font-bold text-zinc-900 shrink-0">
+                      {member.firstName}
                     </span>
-                  )}
-                </div>
-                <p className="text-xs text-zinc-600 truncate">{member.wing}</p>
-                <p className="text-xs font-extrabold text-[#9A3412]">Max ₹{member.budgetCap}</p>
-              </div>
+                    <span className="text-xs text-zinc-600 truncate">{member.wing}</span>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <span className="text-xs font-extrabold text-[#9A3412]">
+                      Max ₹{member.budgetCap}
+                    </span>
+                    <span className="text-xs font-bold text-zinc-500">
+                      {isExpanded ? "▲" : "▼"}
+                    </span>
+                  </div>
+                </button>
 
-              <div className="space-y-1.5">
-                <div className="grid grid-cols-3 gap-1">
-                  {DIET_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => onUpdateMember(member.id, { diet: opt.id })}
-                      className={`min-h-[44px] rounded-lg px-1.5 text-xs font-bold border cursor-pointer transition-colors ${
-                        member.diet === opt.id
-                          ? "bg-[#C2410C] text-white border-[#C2410C]"
-                          : "bg-white text-zinc-700 border-zinc-200 hover:border-orange-300"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
-                <div className="grid grid-cols-2 gap-1">
-                  {MOOD_OPTIONS.map((opt) => (
-                    <button
-                      key={opt.id}
-                      type="button"
-                      onClick={() => onUpdateMember(member.id, { mood: opt.id })}
-                      className={`min-h-[44px] rounded-lg px-1.5 text-xs font-bold border cursor-pointer transition-colors ${
-                        member.mood === opt.id
-                          ? "bg-zinc-900 text-white border-zinc-900"
-                          : "bg-white text-zinc-700 border-zinc-200 hover:border-orange-300"
-                      }`}
-                    >
-                      {opt.label}
-                    </button>
-                  ))}
-                </div>
+                {isExpanded && (
+                  <div className="px-3 pb-3 pt-1 border-t border-zinc-200 space-y-2">
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                      {DIET_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onUpdateMember(member.id, { diet: opt.id })}
+                          className={`min-h-[44px] shrink-0 rounded-lg px-3 text-xs font-bold border cursor-pointer transition-colors ${
+                            member.diet === opt.id
+                              ? "bg-[#C2410C] text-white border-[#C2410C]"
+                              : "bg-white text-zinc-700 border-zinc-200 hover:border-orange-300"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-0.5">
+                      {MOOD_OPTIONS.map((opt) => (
+                        <button
+                          key={opt.id}
+                          type="button"
+                          onClick={() => onUpdateMember(member.id, { mood: opt.id })}
+                          className={`min-h-[44px] shrink-0 rounded-lg px-3 text-xs font-bold border cursor-pointer transition-colors ${
+                            member.mood === opt.id
+                              ? "bg-zinc-900 text-white border-zinc-900"
+                              : "bg-white text-zinc-700 border-zinc-200 hover:border-orange-300"
+                          }`}
+                        >
+                          {opt.label}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
               </div>
-            </div>
-          ))}
+            );
+          })}
         </div>
       </section>
 

@@ -1,11 +1,13 @@
 /**
  * Simulated, mirrors official schema — Swiggy Food MCP (`https://mcp.swiggy.com/food`)
  *
- * Implements the 9 Food MCP tools with 400–800 ms simulated latency,
+ * Implements 11 Food MCP tools with 400–800 ms simulated latency,
  * deterministic Blend Score computation, per-restaurant Wing-Pools,
  * real fee-split math, Dues Ledger, Gate Runner, Weekly Budget Guardrail,
  * and Impact Receipt helpers.
  */
+
+import { computeSplit } from "./splitMath";
 
 export const MCP_SIMULATION_LABEL = "Simulated, mirrors official schema" as const;
 export const SWIGGY_FOOD_MCP_ENDPOINT = "https://mcp.swiggy.com/food" as const;
@@ -17,9 +19,11 @@ export type SwiggyFoodMcpToolName =
   | "get_food_cart"
   | "update_food_cart"
   | "fetch_food_coupons"
+  | "apply_food_coupon"
   | "place_food_order"
   | "check_payment_status"
-  | "track_food_order";
+  | "track_food_order"
+  | "get_food_orders";
 
 export type McpLogStatus = "pending" | "success" | "error";
 
@@ -226,14 +230,23 @@ export interface FetchFoodCouponsData {
 
 export type SwiggyPaymentMethod = "UPI" | "Cash" | "SwiggyPay";
 
+export interface PlaceFoodOrderMemberPayment {
+  memberId: string;
+  firstName: string;
+  wing: string;
+  amount: number;
+}
+
 export interface PlaceFoodOrderParams {
   addressId: string;
   paymentMethod: SwiggyPaymentMethod;
   confirmedByHost: boolean;
   currentCart?: FoodCartData | null;
   totalAmount?: number;
+  memberShares?: PlaceFoodOrderMemberPayment[];
   upiHandle?: string;
   note?: string;
+  simulateTimeout?: boolean;
 }
 
 export type OrderPaymentStatus = "PENDING_PAYMENT" | "PAID";
@@ -244,9 +257,54 @@ export interface PlaceFoodOrderData {
   addressId: string;
   paymentMethod: SwiggyPaymentMethod;
   status: OrderPaymentStatus | "CONFIRMED";
+  paasId?: string;
+  transactionId?: string;
   upiIntentUrl?: string;
+  upiQrString?: string;
+  pollingIntervalInMs?: number;
+  maxTimeToPollForInMs?: number;
+  paymentExpiresAt?: string;
   estimatedDelivery: string;
   billDetails: BillDetails;
+}
+
+export interface ApplyFoodCouponParams {
+  cartId?: string;
+  addressId?: string;
+  couponCode: string;
+  currentCart?: FoodCartData | null;
+}
+
+export interface ApplyFoodCouponData {
+  applied: boolean;
+  couponCode: string;
+  discountAmount: number;
+  cart: FoodCartData | null;
+}
+
+export interface GetFoodOrdersParams {
+  addressId: string;
+  activeOnly?: boolean;
+  orderCount?: number;
+}
+
+export interface FoodOrderSummary {
+  orderId: string;
+  restaurantName: string;
+  status: OrderPaymentStatus | "CONFIRMED" | "DELIVERED";
+  toPay: number;
+  itemCount: number;
+  placedAt: string;
+}
+
+export interface GetFoodOrdersData {
+  orders: FoodOrderSummary[];
+}
+
+export function formatPaymentStatus(status: OrderPaymentStatus | "CONFIRMED"): string {
+  if (status === "PAID") return "Paid";
+  if (status === "CONFIRMED") return "Confirmed";
+  return "Awaiting payment";
 }
 
 export interface CheckPaymentStatusParams {
@@ -643,10 +701,18 @@ export const CAMPUS_MENUS: Record<string, SwiggyMenuCategory[]> = {
 // Per-Restaurant Wing-Pools (First Name + Wing Only, Real Fee Numbers)
 // ---------------------------------------------------------------------------
 
+export interface WingPoolMemberItem {
+  menu_item_id: string;
+  name: string;
+  price: number;
+  quantity: number;
+}
+
 export interface WingPoolMember {
   id: string;
   firstName: string;
   wing: string;
+  items: WingPoolMemberItem[];
 }
 
 export interface WingPool {
@@ -668,9 +734,24 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     wing: "Hostel H4 - Wing B",
     closesAtSeconds: 480, // 8:00 countdown
     joinedMembers: [
-      { id: "wm_1", firstName: "Kabir", wing: "Hostel H4 - Wing B" },
-      { id: "wm_2", firstName: "Neha", wing: "Hostel H4 - Wing B" },
-      { id: "wm_3", firstName: "Dev", wing: "Hostel H4 - Wing B" },
+      {
+        id: "wm_1",
+        firstName: "Kabir",
+        wing: "Hostel H4 - Wing B",
+        items: [{ menu_item_id: "item_101_1", name: "Classic Masala Maggi", price: 60, quantity: 1 }],
+      },
+      {
+        id: "wm_2",
+        firstName: "Neha",
+        wing: "Hostel H4 - Wing B",
+        items: [{ menu_item_id: "item_101_4", name: "Bun Maska & Adrak Chai", price: 75, quantity: 1 }],
+      },
+      {
+        id: "wm_3",
+        firstName: "Dev",
+        wing: "Hostel H4 - Wing B",
+        items: [{ menu_item_id: "item_101_5", name: "Hostel Cold Coffee", price: 85, quantity: 1 }],
+      },
     ],
     deliveryFee: 40,
     platformFee: 18,
@@ -682,8 +763,41 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     wing: "Hostel H4 - Wing B",
     closesAtSeconds: 600,
     joinedMembers: [
-      { id: "wm_4", firstName: "Sanya", wing: "Hostel H4 - Wing B" },
-      { id: "wm_5", firstName: "Vikram", wing: "Hostel H4 - Wing B" },
+      {
+        id: "wm_4",
+        firstName: "Sanya",
+        wing: "Hostel H4 - Wing B",
+        items: [{ menu_item_id: "item_102_1", name: "2 Aloo Pyaz Paratha + Curd", price: 110, quantity: 1 }],
+      },
+      {
+        id: "wm_5",
+        firstName: "Vikram",
+        wing: "Hostel H4 - Wing B",
+        items: [{ menu_item_id: "item_102_3", name: "Rajma Chawal Bowl", price: 120, quantity: 1 }],
+      },
+    ],
+    deliveryFee: 40,
+    platformFee: 18,
+  },
+  {
+    poolId: "pool_biryani_h4",
+    restaurantId: "rest_campus_103",
+    restaurantName: "Biryani & Roll Adda",
+    wing: "Hostel H4 - Wing B",
+    closesAtSeconds: 540,
+    joinedMembers: [
+      {
+        id: "wm_9",
+        firstName: "Ishaan",
+        wing: "Hostel H4 - Wing B",
+        items: [{ menu_item_id: "item_103_2", name: "Double Egg Kathi Roll", price: 115, quantity: 1 }],
+      },
+      {
+        id: "wm_10",
+        firstName: "Tanya",
+        wing: "Hostel H4 - Wing B",
+        items: [{ menu_item_id: "item_103_3", name: "Paneer Tikka Roll", price: 125, quantity: 1 }],
+      },
     ],
     deliveryFee: 40,
     platformFee: 18,
@@ -695,9 +809,24 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     wing: "Sunrise PG - North Lane",
     closesAtSeconds: 420,
     joinedMembers: [
-      { id: "wm_6", firstName: "Ananya", wing: "Sunrise PG - North Lane" },
-      { id: "wm_7", firstName: "Karan", wing: "Sunrise PG - North Lane" },
-      { id: "wm_8", firstName: "Meera", wing: "Sunrise PG - North Lane" },
+      {
+        id: "wm_6",
+        firstName: "Ananya",
+        wing: "Sunrise PG - North Lane",
+        items: [{ menu_item_id: "item_104_1", name: "Butter Masala Dosa", price: 110, quantity: 1 }],
+      },
+      {
+        id: "wm_7",
+        firstName: "Karan",
+        wing: "Sunrise PG - North Lane",
+        items: [{ menu_item_id: "item_104_2", name: "3 Idli + 1 Medu Vada Combo", price: 85, quantity: 1 }],
+      },
+      {
+        id: "wm_8",
+        firstName: "Meera",
+        wing: "Sunrise PG - North Lane",
+        items: [{ menu_item_id: "item_104_4", name: "Madras Filter Coffee", price: 45, quantity: 1 }],
+      },
     ],
     deliveryFee: 40,
     platformFee: 18,
@@ -782,6 +911,134 @@ export interface SoloVsSquadResult {
   totalSaved: number;
 }
 
+export interface SquadSplitPayer {
+  id: string;
+  firstName: string;
+  wing: string;
+}
+
+export interface SquadSplitCartLine {
+  memberId: string;
+  price: number;
+  quantity: number;
+}
+
+export interface SquadSplitInput {
+  payers: readonly SquadSplitPayer[];
+  cartLines: readonly SquadSplitCartLine[];
+  deliveryFee: number;
+  platformFee: number;
+  couponDiscount?: number;
+  splitMode: "equal" | "itemized";
+}
+
+export interface SquadSplitMemberShare {
+  payer: SquadSplitPayer;
+  itemsTotal: number;
+  feeShare: number;
+  discountShare: number;
+  amount: number;
+}
+
+export interface SquadSplitResult {
+  itemTotal: number;
+  deliveryFee: number;
+  platformFee: number;
+  totalFees: number;
+  couponDiscount: number;
+  orderTotal: number;
+  shares: SquadSplitMemberShare[];
+}
+
+export function computeSquadSplit(input: SquadSplitInput): SquadSplitResult {
+  const itemTotal = input.cartLines.reduce(
+    (sum, line) => sum + Math.round(line.price * line.quantity),
+    0
+  );
+  const deliveryFee = Math.max(0, Math.round(input.deliveryFee));
+  const platformFee = Math.max(0, Math.round(input.platformFee));
+  const totalFees = deliveryFee + platformFee;
+  const couponDiscount = Math.max(
+    0,
+    Math.min(itemTotal + totalFees, Math.round(input.couponDiscount ?? 0))
+  );
+  const orderTotal = Math.max(0, itemTotal + totalFees - couponDiscount);
+  const n = input.payers.length;
+
+  if (n === 0) {
+    return {
+      itemTotal,
+      deliveryFee,
+      platformFee,
+      totalFees,
+      couponDiscount,
+      orderTotal,
+      shares: [],
+    };
+  }
+
+  const baseFee = Math.floor(totalFees / n);
+  const feeRem = totalFees - baseFee * n;
+  const baseDisc = Math.floor(couponDiscount / n);
+  const discRem = couponDiscount - baseDisc * n;
+
+  const shares: SquadSplitMemberShare[] = input.payers.map((payer, idx) => {
+    const itemsTotal = input.cartLines
+      .filter((line) => line.memberId === payer.id)
+      .reduce((sum, line) => sum + Math.round(line.price * line.quantity), 0);
+    const feeShare = baseFee + (idx < feeRem ? 1 : 0);
+    const discountShare = baseDisc + (idx < discRem ? 1 : 0);
+    return {
+      payer,
+      itemsTotal,
+      feeShare,
+      discountShare,
+      amount: 0,
+    };
+  });
+
+  if (input.splitMode === "equal") {
+    const baseTotal = Math.floor(orderTotal / n);
+    const rem = orderTotal - baseTotal * n;
+    for (let i = 0; i < n; i += 1) {
+      shares[i].amount = baseTotal + (i < rem ? 1 : 0);
+    }
+  } else {
+    for (let i = 0; i < n; i += 1) {
+      shares[i].amount = Math.max(
+        0,
+        shares[i].itemsTotal + shares[i].feeShare - shares[i].discountShare
+      );
+    }
+    let diff = orderTotal - shares.reduce((sum, s) => sum + s.amount, 0);
+    let idx = 0;
+    while (diff !== 0 && n > 0) {
+      const target = shares[idx % n];
+      if (diff > 0) {
+        target.amount += 1;
+        diff -= 1;
+      } else if (target.amount > 0) {
+        target.amount -= 1;
+        diff += 1;
+      } else {
+        // Prevent infinite loop if all amounts are 0
+        if (shares.every((s) => s.amount === 0)) break;
+      }
+      idx += 1;
+    }
+  }
+
+  return {
+    itemTotal,
+    deliveryFee,
+    platformFee,
+    totalFees,
+    couponDiscount,
+    orderTotal,
+    shares,
+  };
+}
+
 export function calculateSoloVsSquad(
   itemTotal: number,
   deliveryFee: number,
@@ -822,7 +1079,7 @@ export const INITIAL_DUES_LEDGER: readonly DuesEntry[] = [
     fromFirstName: "Rohan",
     toFirstName: "Aarav",
     amount: 55,
-    reason: "Late-night Chai & Maggi pool",
+    reason: "Example history (demo data)",
     settled: false,
   },
   {
@@ -830,7 +1087,7 @@ export const INITIAL_DUES_LEDGER: readonly DuesEntry[] = [
     fromFirstName: "Priya",
     toFirstName: "Aarav",
     amount: 42,
-    reason: "Lunch Thali fee share",
+    reason: "Example history (demo data)",
     settled: false,
   },
 ] as const;
@@ -952,6 +1209,17 @@ export function calculateImpactReceipt(params: {
 // ---------------------------------------------------------------------------
 
 const orderPaymentMap = new Map<string, MemberPaymentRecord[]>();
+
+const recentOrdersHistory: FoodOrderSummary[] = [
+  {
+    orderId: "ord_prev_401",
+    restaurantName: "Sharma Ji Paratha & Thali House",
+    status: "DELIVERED",
+    toPay: 318,
+    itemCount: 3,
+    placedAt: "Yesterday, 9:45 PM",
+  },
+];
 let sequenceCounter = 1;
 
 function nextId(prefix: string): string {
@@ -1323,6 +1591,110 @@ export async function fetch_food_coupons(
   );
 }
 
+export async function apply_food_coupon(
+  params: ApplyFoodCouponParams,
+  onLog?: McpLogListener
+): Promise<SwiggyMcpCallResult<ApplyFoodCouponData, ApplyFoodCouponParams> & { cart: FoodCartData | null }> {
+  const currentCart = params.currentCart ?? null;
+  const code = params.couponCode.trim().toUpperCase();
+  const requestPayload: ApplyFoodCouponParams = {
+    couponCode: code,
+    ...(params.cartId !== undefined ? { cartId: params.cartId } : {}),
+    ...(params.addressId !== undefined ? { addressId: params.addressId } : {}),
+  };
+
+  let nextCartSnapshot: FoodCartData | null = currentCart;
+
+  const result = await simulateMcpCall<ApplyFoodCouponParams, ApplyFoodCouponData>(
+    "apply_food_coupon",
+    requestPayload,
+    () => {
+      if (!currentCart || currentCart.items.length === 0) {
+        return {
+          success: false,
+          structuredContent: {
+            applied: false,
+            couponCode: code,
+            discountAmount: 0,
+            cart: null,
+          },
+          error: {
+            code: "EMPTY_CART",
+            message: "Cannot apply coupon to an empty cart.",
+          },
+        };
+      }
+
+      const couponRules: Record<string, { minOrderValue: number; discountAmount: number }> = {
+        CAMPUS40: { minOrderValue: 299, discountAmount: 40 },
+        SWIGGYIT: { minOrderValue: 179, discountAmount: 20 },
+      };
+      const rule = couponRules[code];
+      if (!rule) {
+        return {
+          success: false,
+          structuredContent: {
+            applied: false,
+            couponCode: code,
+            discountAmount: 0,
+            cart: currentCart,
+          },
+          error: {
+            code: "INVALID_COUPON",
+            message: `Coupon ${code} is not valid for this restaurant.`,
+          },
+        };
+      }
+
+      if (currentCart.billDetails.itemTotal < rule.minOrderValue) {
+        return {
+          success: false,
+          structuredContent: {
+            applied: false,
+            couponCode: code,
+            discountAmount: 0,
+            cart: currentCart,
+          },
+          error: {
+            code: "MIN_ORDER_NOT_MET",
+            message: `Add ₹${rule.minOrderValue - currentCart.billDetails.itemTotal} more to unlock ${code}.`,
+          },
+        };
+      }
+
+      const updatedCart: FoodCartData = {
+        ...currentCart,
+        billDetails: {
+          ...currentCart.billDetails,
+          couponDiscount: rule.discountAmount,
+          toPay: Math.max(
+            0,
+            currentCart.billDetails.itemTotal +
+              currentCart.billDetails.deliveryFee +
+              currentCart.billDetails.platformFee +
+              currentCart.billDetails.taxes -
+              rule.discountAmount
+          ),
+        },
+      };
+      nextCartSnapshot = updatedCart;
+
+      return {
+        success: true,
+        structuredContent: {
+          applied: true,
+          couponCode: code,
+          discountAmount: rule.discountAmount,
+          cart: updatedCart,
+        },
+      };
+    },
+    onLog
+  );
+
+  return { ...result, cart: nextCartSnapshot };
+}
+
 export async function place_food_order(
   params: PlaceFoodOrderParams,
   onLog?: McpLogListener
@@ -1333,6 +1705,7 @@ export async function place_food_order(
     paymentMethod: params.paymentMethod,
     confirmedByHost: params.confirmedByHost,
     ...(params.totalAmount !== undefined ? { totalAmount: params.totalAmount } : {}),
+    ...(params.memberShares !== undefined ? { memberShares: params.memberShares } : {}),
     ...(params.upiHandle !== undefined ? { upiHandle: params.upiHandle } : {}),
     ...(params.note !== undefined ? { note: params.note } : {}),
   };
@@ -1393,27 +1766,98 @@ export async function place_food_order(
         };
       }
 
+      if (params.simulateTimeout) {
+        const timeoutOrderId = nextId("ord");
+        const cartSnap = currentCart;
+        if (cartSnap) {
+          recentOrdersHistory.unshift({
+            orderId: timeoutOrderId,
+            restaurantName: cartSnap.restaurantName,
+            status: "PENDING_PAYMENT",
+            toPay: params.totalAmount ?? cartSnap.billDetails.toPay,
+            itemCount: cartSnap.items.reduce((sum, i) => sum + i.quantity, 0),
+            placedAt: "Just now",
+          });
+        }
+        return {
+          success: false,
+          structuredContent: {
+            orderId: "",
+            cartId: cartSnap?.cartId ?? "",
+            addressId: params.addressId,
+            paymentMethod: params.paymentMethod,
+            status: "PENDING_PAYMENT",
+            estimatedDelivery: "",
+            billDetails: cartSnap?.billDetails ?? {
+              itemTotal: 0,
+              deliveryFee: 0,
+              platformFee: 0,
+              taxes: 0,
+              couponDiscount: 0,
+              toPay: 0,
+            },
+          },
+          error: {
+            code: "GATEWAY_TIMEOUT",
+            message:
+              "place_food_order timed out. Do NOT retry place_food_order; call get_food_orders with activeOnly=true.",
+          },
+        };
+      }
+
       const orderId = nextId("ord");
       const cartSnapshot = currentCart;
       const restaurant = CAMPUS_RESTAURANTS.find((r) => r.id === cartSnapshot.restaurantId);
       const payableAmount = params.totalAmount ?? cartSnapshot.billDetails.toPay;
-      const upiHandle = params.upiHandle ?? "hostelsquad@okicici";
+      const upiHandle = params.upiHandle?.trim() || "host@upi";
       const upiIntentUrl =
         params.paymentMethod === "UPI"
           ? `upi://pay?pa=${encodeURIComponent(upiHandle)}&pn=HostelSquad&am=${payableAmount}&cu=INR&tn=${encodeURIComponent(`Order ${orderId}`)}`
           : undefined;
+      const paasId =
+        params.paymentMethod === "UPI" ? `paas_${orderId.replace(/^ord_/, "")}` : undefined;
+      const transactionId =
+        params.paymentMethod === "UPI"
+          ? `TXN${orderId.replace(/[^a-zA-Z0-9]/g, "").toUpperCase()}`
+          : undefined;
+      const paymentExpiresAt =
+        params.paymentMethod === "UPI"
+          ? new Date(Date.now() + 15 * 60_000).toISOString()
+          : undefined;
 
-      const perMemberAmount = Math.round(payableAmount / DEFAULT_SQUAD_MEMBERS.length);
-      orderPaymentMap.set(
+      recentOrdersHistory.unshift({
         orderId,
-        DEFAULT_SQUAD_MEMBERS.map((m) => ({
-          memberId: m.id,
-          firstName: m.firstName,
-          wing: m.wing,
-          amount: perMemberAmount,
-          status: params.paymentMethod === "UPI" ? "PENDING_PAYMENT" : "PAID",
-        }))
-      );
+        restaurantName: restaurant?.name ?? cartSnapshot.restaurantName,
+        status: params.paymentMethod === "UPI" ? "PENDING_PAYMENT" : "CONFIRMED",
+        toPay: payableAmount,
+        itemCount: cartSnapshot.items.reduce((sum, i) => sum + i.quantity, 0),
+        placedAt: "Just now",
+      });
+
+      const paymentRecords: MemberPaymentRecord[] =
+        params.memberShares && params.memberShares.length > 0
+          ? params.memberShares.map((m) => ({
+              memberId: m.memberId,
+              firstName: m.firstName,
+              wing: m.wing,
+              amount: m.amount,
+              status: params.paymentMethod === "UPI" ? "PENDING_PAYMENT" : "PAID",
+            }))
+          : computeSplit({
+              items: [],
+              payers: DEFAULT_SQUAD_MEMBERS,
+              deliveryFee: payableAmount,
+              platformFee: 0,
+              mode: "equal",
+            }).shares.map((s) => ({
+              memberId: s.payer.id,
+              firstName: s.payer.firstName,
+              wing: s.payer.wing,
+              amount: s.amount,
+              status: params.paymentMethod === "UPI" ? "PENDING_PAYMENT" : "PAID",
+            }));
+
+      orderPaymentMap.set(orderId, paymentRecords);
 
       return {
         success: true,
@@ -1423,7 +1867,13 @@ export async function place_food_order(
           addressId: params.addressId,
           paymentMethod: params.paymentMethod,
           status: params.paymentMethod === "UPI" ? "PENDING_PAYMENT" : "CONFIRMED",
-          ...(upiIntentUrl ? { upiIntentUrl } : {}),
+          ...(paasId ? { paasId } : {}),
+          ...(transactionId ? { transactionId } : {}),
+          ...(upiIntentUrl ? { upiIntentUrl, upiQrString: upiIntentUrl } : {}),
+          ...(params.paymentMethod === "UPI"
+            ? { pollingIntervalInMs: 5000, maxTimeToPollForInMs: 300000 }
+            : {}),
+          ...(paymentExpiresAt ? { paymentExpiresAt } : {}),
           estimatedDelivery: restaurant?.sla.slaString ?? "20-25 MINS",
           billDetails: cartSnapshot.billDetails,
         },
@@ -1480,6 +1930,9 @@ export async function check_payment_status(
   );
 }
 
+const lastTrackPollAt = new Map<string, number>();
+export const TRACK_POLL_MIN_INTERVAL_MS = 10_000;
+
 export async function track_food_order(
   params: TrackFoodOrderParams,
   onLog?: McpLogListener
@@ -1487,17 +1940,68 @@ export async function track_food_order(
   return simulateMcpCall(
     "track_food_order",
     { orderId: params.orderId },
-    () => ({
-      success: true,
-      structuredContent: {
-        orderId: params.orderId,
-        restaurantName: CAMPUS_RESTAURANTS[0].name,
-        stage: "PREPARING_AT_RESTAURANT",
-        etaMinutes: 16,
-        dropZoneLabel: VERIFIED_GATE_ADDRESSES[0].label,
-        trackUrl: `https://www.swiggy.com/track/${encodeURIComponent(params.orderId)}`,
-      },
-    }),
+    () => {
+      const now = Date.now();
+      const prev = lastTrackPollAt.get(params.orderId) ?? 0;
+      if (now - prev < TRACK_POLL_MIN_INTERVAL_MS) {
+        return {
+          success: false,
+          structuredContent: {
+            orderId: params.orderId,
+            restaurantName: CAMPUS_RESTAURANTS[0].name,
+            stage: "PREPARING_AT_RESTAURANT",
+            etaMinutes: 16,
+            dropZoneLabel: VERIFIED_GATE_ADDRESSES[0].label,
+            trackUrl: `https://www.swiggy.com/track/${encodeURIComponent(params.orderId)}`,
+          },
+          error: {
+            code: "POLL_TOO_FAST",
+            message: "track_food_order polling must not be faster than once every 10 seconds.",
+          },
+        };
+      }
+      lastTrackPollAt.set(params.orderId, now);
+      return {
+        success: true,
+        structuredContent: {
+          orderId: params.orderId,
+          restaurantName: CAMPUS_RESTAURANTS[0].name,
+          stage: "PREPARING_AT_RESTAURANT",
+          etaMinutes: 16,
+          dropZoneLabel: VERIFIED_GATE_ADDRESSES[0].label,
+          trackUrl: `https://www.swiggy.com/track/${encodeURIComponent(params.orderId)}`,
+        },
+      };
+    },
+    onLog
+  );
+}
+
+export async function get_food_orders(
+  params: GetFoodOrdersParams,
+  onLog?: McpLogListener
+): Promise<SwiggyMcpCallResult<GetFoodOrdersData, GetFoodOrdersParams>> {
+  const activeOnly = Boolean(params.activeOnly);
+  const orderCount = params.orderCount ?? 5;
+  const requestPayload: GetFoodOrdersParams = {
+    addressId: params.addressId,
+    ...(params.activeOnly !== undefined ? { activeOnly: params.activeOnly } : {}),
+    ...(params.orderCount !== undefined ? { orderCount: params.orderCount } : {}),
+  };
+  return simulateMcpCall(
+    "get_food_orders",
+    requestPayload,
+    () => {
+      const filtered = activeOnly
+        ? recentOrdersHistory.filter((o) => o.status !== "DELIVERED")
+        : recentOrdersHistory;
+      return {
+        success: true,
+        structuredContent: {
+          orders: filtered.slice(0, orderCount),
+        },
+      };
+    },
     onLog
   );
 }
