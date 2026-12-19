@@ -73,7 +73,9 @@ export function Step4LiveTracker({
   };
 
   return (
-    <div className="space-y-4">
+    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+      {/* Left Column: Auto-Advancing Live Tracker + UPI Payment Status */}
+      <div className="lg:col-span-6 space-y-4">
       {/* Order Placed Confetti + Auto-Advancing Live Tracker */}
       <section className="relative overflow-hidden rounded-2xl border border-orange-200 bg-white text-zinc-900 p-4 space-y-3">
         <ConfettiBurst triggerKey={`${placedOrder.orderId}-${replayCount}`} />
@@ -195,8 +197,10 @@ export function Step4LiveTracker({
         )}
       </section>
 
-      {/* Gate Runner + Impact Receipt + Dues Ledger */}
-      <section className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
+      </div>
+
+      {/* Right Column: Gate Runner + Impact Receipt + Dues Ledger */}
+      <section className="lg:col-span-6 rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
             <span className="text-xs font-bold uppercase text-emerald-800">

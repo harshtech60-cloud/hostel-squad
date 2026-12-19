@@ -68,7 +68,8 @@ export function Step1SquadSetup({
 }: Step1SquadSetupProps) {
   return (
     <div className="flex flex-col gap-4">
-      <section className="rounded-2xl border border-orange-200 bg-orange-50/50 p-4 space-y-3.5 text-zinc-900">
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <section className="lg:col-span-7 rounded-2xl border border-orange-200 bg-orange-50/50 p-4 space-y-3.5 text-zinc-900">
         <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white p-1.5 border border-orange-200">
           <button
             type="button"
@@ -161,7 +162,7 @@ export function Step1SquadSetup({
       </section>
 
       {/* Squad Member Preferences */}
-      <section className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
+      <section className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <h3 className="text-sm font-bold text-zinc-900">
             Squad Preferences ({members.length})
@@ -226,6 +227,7 @@ export function Step1SquadSetup({
           ))}
         </div>
       </section>
+      </div>
 
       {/* Deterministic Blend Score Rankings */}
       <section className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">

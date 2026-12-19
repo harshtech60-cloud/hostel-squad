@@ -105,8 +105,9 @@ export function Step2GroupCart({
         </div>
       </section>
 
-      {/* Menu Grid */}
-      <section className="space-y-3">
+      {/* Menu Grid + Shared Cart in 2 Columns on Desktop */}
+      <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <section className="lg:col-span-7 space-y-3">
         {menuCategories.map((category) => (
           <div key={category.categoryId} className="space-y-2">
             <h4 className="text-xs font-bold uppercase tracking-wider text-zinc-600">
@@ -167,7 +168,7 @@ export function Step2GroupCart({
       </section>
 
       {/* Shared Cart + Coupons */}
-      <section className="rounded-2xl border border-zinc-200 bg-zinc-50 text-zinc-900 p-4 space-y-3">
+      <section className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-zinc-50 text-zinc-900 p-4 space-y-3">
         <div className="flex items-center justify-between">
           <h4 className="text-sm font-bold text-zinc-900">Shared Squad Cart</h4>
           <span className="text-xs font-extrabold text-[#9A3412]">Item Total: ₹{itemTotal}</span>
@@ -236,6 +237,7 @@ export function Step2GroupCart({
           </div>
         )}
       </section>
+      </div>
     </div>
   );
 }
