@@ -539,44 +539,46 @@ export default function Home() {
         midnightMode ? "bg-zinc-950 text-zinc-100" : "bg-slate-50 text-zinc-900"
       }`}
     >
-      <div className="w-full max-w-md md:max-w-3xl lg:max-w-6xl mx-auto min-h-screen md:px-6 lg:px-8 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+      <div className="w-full max-w-md md:max-w-3xl lg:max-w-7xl mx-auto min-h-screen md:px-6 md:py-6 lg:px-8 lg:py-6 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
         {/* Left / Main Column */}
         <div
-          className={`lg:col-span-7 min-w-0 shadow-xl flex flex-col min-h-screen lg:min-h-0 lg:my-6 lg:rounded-2xl lg:overflow-hidden ${
+          className={`lg:col-span-7 min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
             midnightMode
               ? "bg-zinc-900 text-zinc-100 border border-zinc-800"
               : "bg-white text-zinc-900"
           }`}
         >
-          <header className="bg-[#C2410C] text-white px-5 pt-5 pb-4 shadow-sm">
-            <div className="flex items-start justify-between gap-2 flex-wrap">
-              <div>
-                <p className="text-xs font-semibold uppercase tracking-wider text-orange-100">
+          <header className="bg-[#C2410C] text-white px-4 sm:px-5 pt-4 sm:pt-5 pb-4 shadow-sm">
+            <div className="flex items-center justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-xs font-semibold uppercase tracking-wider text-orange-100 truncate">
                   Swiggy Food MCP • {MCP_SIMULATION_LABEL}
                 </p>
-                <h1 className="text-xl font-bold tracking-tight">Hostel Squad</h1>
-                <div className="mt-1.5 flex flex-wrap items-center gap-1.5">
-                  <span className="inline-block rounded-full bg-black/20 px-2.5 py-0.5 text-xs font-semibold text-white">
-                    For Hostel Wings &amp; PG/Flat Clusters
-                  </span>
-                  <span className="inline-block rounded-full bg-emerald-950/60 px-2.5 py-0.5 text-xs font-semibold text-emerald-100">
-                    College-email verified · Room numbers hidden
-                  </span>
-                </div>
+                <h1 className="text-xl sm:text-2xl font-bold tracking-tight">Hostel Squad</h1>
               </div>
 
               <button
                 type="button"
                 onClick={() => setMidnightMode((m) => !m)}
                 aria-pressed={midnightMode}
-                className={`min-h-[44px] rounded-full px-3 text-xs font-bold cursor-pointer transition-colors shrink-0 ${
+                className={`min-h-[44px] rounded-full px-3 text-xs font-bold cursor-pointer transition-colors shrink-0 whitespace-nowrap ${
                   midnightMode
                     ? "bg-zinc-950 text-amber-300 border border-amber-400/50"
                     : "bg-black/20 text-white hover:bg-black/30"
                 }`}
               >
-                🌙 Midnight Mode (9 PM+)
+                <span className="sm:hidden">🌙 9 PM+</span>
+                <span className="hidden sm:inline">🌙 Midnight Mode (9 PM+)</span>
               </button>
+            </div>
+
+            <div className="mt-2 flex flex-wrap items-center gap-1.5">
+              <span className="inline-block rounded-full bg-black/20 px-2.5 py-0.5 text-xs font-semibold text-white">
+                For Hostel Wings &amp; PG/Flat Clusters
+              </span>
+              <span className="inline-block rounded-full bg-emerald-950/60 px-2.5 py-0.5 text-xs font-semibold text-emerald-100">
+                College-email verified · Room numbers hidden
+              </span>
             </div>
 
             {/* Top-Level View Switcher: Student App | Swiggy Ops View */}
@@ -840,33 +842,67 @@ export default function Home() {
         </div>
 
         {/* Desktop Right Side Panel (lg+) */}
-        <aside className="hidden lg:block lg:col-span-5 lg:py-6 min-w-0">
+        <aside className="hidden lg:block lg:col-span-5 min-w-0">
           <div className="lg:sticky lg:top-6 space-y-4">
-            <section className="rounded-2xl border border-orange-200 bg-white text-zinc-900 p-4 shadow-sm space-y-2.5">
-              <div className="flex items-center justify-between">
-                <span className="text-xs font-bold uppercase tracking-wider text-[#9A3412]">
+            <section
+              className={`rounded-2xl border p-4 shadow-sm space-y-3 ${
+                midnightMode
+                  ? "border-zinc-800 bg-zinc-900 text-zinc-100"
+                  : "border-orange-200 bg-white text-zinc-900"
+              }`}
+            >
+              <div className="flex items-center justify-between gap-2">
+                <span
+                  className={`text-xs font-bold uppercase tracking-wider ${
+                    midnightMode ? "text-orange-300" : "text-[#9A3412]"
+                  }`}
+                >
                   Live Squad Summary
                 </span>
-                <span className="rounded-full bg-orange-100 border border-orange-200 px-2.5 py-0.5 text-xs font-bold text-[#9A3412]">
+                <span
+                  className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
+                    midnightMode
+                      ? "bg-zinc-800 border-zinc-700 text-orange-300"
+                      : "bg-orange-100 border-orange-200 text-[#9A3412]"
+                  }`}
+                >
                   {livingSetup === "hostel" ? "Hostel Wing" : "PG / Flat"}
                 </span>
               </div>
-              <div className="text-xs space-y-1 text-zinc-700">
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Drop Zone</span>
-                  <span className="font-semibold text-zinc-900">{selectedAddress.label}</span>
+              <div className="text-xs space-y-1.5">
+                <div className="flex items-center justify-between gap-3">
+                  <span className={midnightMode ? "text-zinc-400" : "text-zinc-600"}>
+                    Drop Zone
+                  </span>
+                  <span className="font-semibold text-right truncate">
+                    {selectedAddress.label}
+                  </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Restaurant</span>
-                  <span className="font-semibold text-zinc-900">{selectedRestaurant.name}</span>
+                <div className="flex items-center justify-between gap-3">
+                  <span className={midnightMode ? "text-zinc-400" : "text-zinc-600"}>
+                    Restaurant
+                  </span>
+                  <span className="font-semibold text-right truncate">
+                    {selectedRestaurant.name}
+                  </span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Item Total</span>
-                  <span className="font-bold text-zinc-900">₹{itemTotal}</span>
+                <div className="flex items-center justify-between gap-3">
+                  <span className={midnightMode ? "text-zinc-400" : "text-zinc-600"}>
+                    Item Total
+                  </span>
+                  <span className="font-bold">₹{itemTotal}</span>
                 </div>
-                <div className="flex justify-between">
-                  <span className="text-zinc-500">Real Fee Savings</span>
-                  <span className="font-bold text-emerald-700">₹{soloVsSquad.totalSaved}</span>
+                <div className="flex items-center justify-between gap-3">
+                  <span className={midnightMode ? "text-zinc-400" : "text-zinc-600"}>
+                    Real Fee Savings
+                  </span>
+                  <span
+                    className={`font-bold ${
+                      midnightMode ? "text-emerald-400" : "text-emerald-700"
+                    }`}
+                  >
+                    ₹{soloVsSquad.totalSaved}
+                  </span>
                 </div>
               </div>
             </section>
