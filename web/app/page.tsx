@@ -539,7 +539,50 @@ export default function Home() {
         midnightMode ? "bg-zinc-950 text-zinc-100" : "bg-slate-50 text-zinc-900"
       }`}
     >
-      <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1380px] mx-auto min-h-screen md:px-6 md:py-6 lg:px-8 lg:py-6 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+      {/* Sticky Live Squad Summary Navbar */}
+      <nav
+        aria-label="Live Squad Summary"
+        className={`sticky top-0 z-30 border-b backdrop-blur-md transition-colors ${
+          midnightMode
+            ? "border-zinc-800 bg-zinc-900/95 text-zinc-100"
+            : "border-orange-200 bg-white/95 text-zinc-900"
+        }`}
+      >
+        <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1380px] mx-auto px-4 md:px-6 lg:px-8 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="flex items-center gap-2 min-w-0">
+            <span
+              className={`font-bold uppercase tracking-wider shrink-0 ${
+                midnightMode ? "text-orange-300" : "text-[#9A3412]"
+              }`}
+            >
+              Live Squad
+            </span>
+            <span
+              className={`rounded-full border px-2 py-0.5 font-bold shrink-0 ${
+                midnightMode
+                  ? "bg-zinc-800 border-zinc-700 text-orange-300"
+                  : "bg-orange-100 border-orange-200 text-[#9A3412]"
+              }`}
+            >
+              {livingSetup === "hostel" ? "Hostel Wing" : "PG / Flat"}
+            </span>
+            <span className={`hidden sm:inline truncate ${midnightMode ? "text-zinc-300" : "text-zinc-700"}`}>
+              {selectedAddress.label} • {selectedRestaurant.name}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3 shrink-0 font-semibold">
+            <span>
+              Total: <strong className="font-extrabold">₹{itemTotal}</strong>
+            </span>
+            <span className={midnightMode ? "text-emerald-400 font-bold" : "text-emerald-700 font-bold"}>
+              Saved: ₹{soloVsSquad.totalSaved}
+            </span>
+          </div>
+        </div>
+      </nav>
+
+      <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1380px] mx-auto min-h-screen md:px-6 md:py-5 lg:px-8 lg:py-5 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
         {/* Left / Main Column */}
         <div
           className={`lg:col-span-7 min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
@@ -843,70 +886,7 @@ export default function Home() {
 
         {/* Desktop Right Side Panel (lg+) */}
         <aside className="hidden lg:block lg:col-span-5 min-w-0">
-          <div className="lg:sticky lg:top-6 space-y-4">
-            <section
-              className={`rounded-2xl border p-4 shadow-sm space-y-3 ${
-                midnightMode
-                  ? "border-zinc-800 bg-zinc-900 text-zinc-100"
-                  : "border-orange-200 bg-white text-zinc-900"
-              }`}
-            >
-              <div className="flex items-center justify-between gap-2">
-                <span
-                  className={`text-xs font-bold uppercase tracking-wider ${
-                    midnightMode ? "text-orange-300" : "text-[#9A3412]"
-                  }`}
-                >
-                  Live Squad Summary
-                </span>
-                <span
-                  className={`rounded-full border px-2.5 py-0.5 text-xs font-bold ${
-                    midnightMode
-                      ? "bg-zinc-800 border-zinc-700 text-orange-300"
-                      : "bg-orange-100 border-orange-200 text-[#9A3412]"
-                  }`}
-                >
-                  {livingSetup === "hostel" ? "Hostel Wing" : "PG / Flat"}
-                </span>
-              </div>
-              <div className="text-xs space-y-1.5">
-                <div className="flex items-center justify-between gap-3">
-                  <span className={midnightMode ? "text-zinc-400" : "text-zinc-600"}>
-                    Drop Zone
-                  </span>
-                  <span className="font-semibold text-right truncate">
-                    {selectedAddress.label}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className={midnightMode ? "text-zinc-400" : "text-zinc-600"}>
-                    Restaurant
-                  </span>
-                  <span className="font-semibold text-right truncate">
-                    {selectedRestaurant.name}
-                  </span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className={midnightMode ? "text-zinc-400" : "text-zinc-600"}>
-                    Item Total
-                  </span>
-                  <span className="font-bold">₹{itemTotal}</span>
-                </div>
-                <div className="flex items-center justify-between gap-3">
-                  <span className={midnightMode ? "text-zinc-400" : "text-zinc-600"}>
-                    Real Fee Savings
-                  </span>
-                  <span
-                    className={`font-bold ${
-                      midnightMode ? "text-emerald-400" : "text-emerald-700"
-                    }`}
-                  >
-                    ₹{soloVsSquad.totalSaved}
-                  </span>
-                </div>
-              </div>
-            </section>
-
+          <div className="lg:sticky lg:top-16">
             <DesktopMcpInspectorPanel logs={mcpLogs} onClear={() => setMcpLogs([])} />
           </div>
         </aside>

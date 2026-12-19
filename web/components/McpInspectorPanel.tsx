@@ -156,7 +156,7 @@ export function DesktopMcpInspectorPanel({ logs, onClear }: DesktopMcpInspectorP
           </button>
         )}
       </div>
-      <div className="min-h-[360px] max-h-[calc(100vh-16rem)] overflow-y-auto px-4 py-3">
+      <div className="max-h-[calc(100vh-10rem)] overflow-y-auto px-4 py-3">
         <McpInspectorLogList logs={logs} />
       </div>
     </section>
