@@ -1,0 +1,7 @@
+{
+    "mcpServers": {
+        "swiggy-food": {
+            "serverUrl": "https://mcp.swiggy.com/food"
+        }
+    }
+}

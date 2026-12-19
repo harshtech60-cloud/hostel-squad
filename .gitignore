@@ -1,0 +1,14 @@
+# Dependencies & Build
+node_modules/
+web/node_modules/
+web/.next/
+web/out/
+web/tsconfig.tsbuildinfo
+
+# Archives & OS
+*.zip
+.DS_Store
+
+# Environment
+.env
+.env*.local
