@@ -34,8 +34,8 @@ export function Step3WingPool({
 }: Step3WingPoolProps) {
   const animatedSaved = useCountUp(soloVsSquad.totalSaved, 600);
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-      <section className="lg:col-span-7 rounded-2xl border border-orange-200 bg-orange-50/50 p-4 space-y-3 text-zinc-900">
+    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
+      <section className="rounded-2xl border border-orange-200 bg-orange-50/50 p-4 space-y-3 text-zinc-900 flex flex-col justify-between">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <span className="text-xs font-bold uppercase text-[#9A3412]">
             Open Wing-Pools (Single Restaurant Each)
@@ -97,8 +97,8 @@ export function Step3WingPool({
       </section>
 
       {/* Solo vs Squad Real Fee Split + Weekly Budget Guardrail */}
-      <div className="lg:col-span-5 space-y-4">
-      <section className="rounded-2xl bg-emerald-950 text-white p-4 space-y-2">
+      <div className="flex flex-col justify-between gap-4">
+      <section className="rounded-2xl bg-emerald-950 text-white p-4 space-y-2 flex-1 flex flex-col justify-center">
         <h4 className="text-xs font-bold uppercase tracking-wider text-emerald-300">
           Solo vs Squad Fee-Split ({poolMemberCount} pooled members)
         </h4>

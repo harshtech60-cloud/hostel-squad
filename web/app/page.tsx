@@ -542,7 +542,7 @@ export default function Home() {
       <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1380px] mx-auto min-h-screen md:px-6 md:py-6 lg:px-8 lg:py-6 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
         {/* Left / Main Column */}
         <div
-          className={`lg:col-span-8 min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
+          className={`lg:col-span-7 min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
             midnightMode
               ? "bg-zinc-900 text-zinc-100 border border-zinc-800"
               : "bg-white text-zinc-900"
@@ -842,7 +842,7 @@ export default function Home() {
         </div>
 
         {/* Desktop Right Side Panel (lg+) */}
-        <aside className="hidden lg:block lg:col-span-4 min-w-0">
+        <aside className="hidden lg:block lg:col-span-5 min-w-0">
           <div className="lg:sticky lg:top-6 space-y-4">
             <section
               className={`rounded-2xl border p-4 shadow-sm space-y-3 ${

@@ -134,7 +134,7 @@ interface DesktopMcpInspectorPanelProps {
 
 export function DesktopMcpInspectorPanel({ logs, onClear }: DesktopMcpInspectorPanelProps) {
   return (
-    <section className="rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-sm overflow-hidden">
+    <section className="rounded-2xl border border-zinc-800 bg-zinc-950 text-zinc-100 shadow-sm overflow-hidden flex flex-col">
       <div className="flex items-center justify-between px-4 py-3 border-b border-zinc-800">
         <div>
           <div className="flex items-center gap-2">
@@ -156,7 +156,7 @@ export function DesktopMcpInspectorPanel({ logs, onClear }: DesktopMcpInspectorP
           </button>
         )}
       </div>
-      <div className="max-h-[32rem] overflow-y-auto px-4 py-3">
+      <div className="min-h-[360px] max-h-[calc(100vh-16rem)] overflow-y-auto px-4 py-3">
         <McpInspectorLogList logs={logs} />
       </div>
     </section>
