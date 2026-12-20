@@ -328,7 +328,7 @@ export function Step1SquadSetup({
             </div>
           </div>
         ) : (
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-2 xl:grid-cols-3 gap-2.5">
             {compatiblePools.map((pool) => {
               const secs = Math.max(0, poolCountdowns[pool.poolId] ?? pool.closesAtSeconds);
               const isClosed = secs <= 0;
@@ -495,13 +495,17 @@ export function Step1SquadSetup({
         )}
       </section>
 
-      {/* 3. Deterministic Blend Score Rankings — Symmetrical 2x2 Grid */}
+      {/* 3. Restaurant Recommendations */}
       <section className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <h3 className="text-sm font-bold text-zinc-900">Deterministic Blend Score</h3>
+            <h3 className="text-sm font-bold text-zinc-900">
+              {demoMode ? "Deterministic Blend Score" : "Recommended for Your Squad"}
+            </h3>
             <p className="text-xs text-zinc-600">
-              Scored on diet, budgetCap &amp; mood overlap
+              {demoMode
+                ? "Scored on diet, budgetCap & mood overlap"
+                : "Matched by budget, dietary preferences, and estimated pickup time"}
             </p>
           </div>
           <button
@@ -509,11 +513,11 @@ export function Step1SquadSetup({
             onClick={onSearchRestaurants}
             className="min-h-[44px] rounded-xl bg-zinc-900 px-3.5 text-xs font-semibold text-white hover:bg-zinc-800 cursor-pointer shrink-0"
           >
-            Refresh MCP Search
+            {demoMode ? "Refresh MCP Search" : "Refresh Restaurants"}
           </button>
         </div>
 
-        <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
           {rankedRestaurants.map(({ restaurant, blend }) => {
             const isChosen = restaurantChosen && selectedRestaurantId === restaurant.id;
             return (

@@ -31,6 +31,7 @@ import {
   computeBlendScore,
   fetch_food_coupons,
   findCompatiblePools,
+  getPoolLifecycleState,
   getWeeklyBudgetStatus,
   get_addresses,
   get_food_cart,
@@ -151,6 +152,7 @@ export default function Home() {
   });
   const [joinedPoolIds, setJoinedPoolIds] = useState<Record<string, boolean>>({});
   const [customPoolStarted, setCustomPoolStarted] = useState<boolean>(false);
+  const [isPoolCancelled, setIsPoolCancelled] = useState<boolean>(false);
   const [weeklySpent] = useState<number>(520);
 
   // Step 4: UPI Payment, Confirmation Gate & Live Tracking
@@ -642,8 +644,15 @@ export default function Home() {
     setConfirmedByHost(false);
   };
 
+  const handleCancelPool = () => {
+    setIsPoolCancelled(true);
+    setConfirmedByHost(false);
+    setFrozenReviewTotal(null);
+  };
+
   const handleStartAnotherPool = () => {
     handleCancelOrRecoverOrder();
+    setIsPoolCancelled(false);
     setJoinedPoolIds({});
     setCustomPoolStarted(true);
     setRestaurantUnavailable(false);
@@ -652,6 +661,7 @@ export default function Home() {
 
   const handleOrderIndependentlyRecover = () => {
     handleCancelOrRecoverOrder();
+    setIsPoolCancelled(false);
     const allPooledIds = new Set(OPEN_WING_POOLS.flatMap((p) => p.joinedMembers.map((jm) => jm.id)));
     const squadOnlyCart = sharedCart.filter((e) => !allPooledIds.has(e.memberId));
     setJoinedPoolIds({});
@@ -739,6 +749,14 @@ export default function Home() {
     ? Math.max(0, poolCountdowns[activePool.poolId] ?? activePool.closesAtSeconds)
     : 0;
   const isPoolClosed = activePool !== null && activePoolSecondsLeft <= 0;
+  const poolLifecycleState = getPoolLifecycleState({
+    isCancelled: isPoolCancelled,
+    isPoolClosed,
+    secondsLeft: activePoolSecondsLeft,
+    hasPlacedOrder: placedOrder !== null,
+    isAllPaid: paymentData?.overallStatus === "PAID",
+    isAwaitingConfirmation: currentStep === 4 && placedOrder === null,
+  });
 
   const handleRestartPool = (poolId: string) => {
     setPoolCountdowns((prev) => ({ ...prev, [poolId]: 900 }));
@@ -1025,7 +1043,7 @@ export default function Home() {
             : "border-orange-200 bg-white/95 text-zinc-900"
         }`}
       >
-        <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1380px] mx-auto px-3.5 md:px-6 lg:px-8 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="w-full max-w-md md:max-w-3xl lg:max-w-6xl 2xl:max-w-[1440px] mx-auto px-3.5 md:px-6 lg:px-8 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`font-bold uppercase tracking-wider shrink-0 ${
@@ -1062,8 +1080,10 @@ export default function Home() {
       </nav>
 
       <div
-        className={`w-full max-w-md md:max-w-3xl mx-auto md:px-6 md:py-5 lg:px-8 lg:py-5 ${
-          isDemoMode ? "lg:max-w-[1380px] lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start" : "lg:max-w-3xl"
+        className={`w-full max-w-md md:max-w-3xl lg:max-w-6xl mx-auto md:px-6 md:py-5 lg:px-8 lg:py-5 ${
+          isDemoMode
+            ? "2xl:max-w-[1560px] lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start"
+            : "2xl:max-w-[1440px]"
         }`}
       >
         {/* Main Column */}
@@ -1154,24 +1174,48 @@ export default function Home() {
               </div>
             )}
 
-            {/* Simple Progress Indicator */}
+            {/* Simple Progress Indicator + Desktop Step Breadcrumbs */}
             {(!isDemoMode || activeView === "student") && (
-              <div className="mt-2 flex items-center gap-3">
-                <span className="text-xs font-bold text-white whitespace-nowrap">
-                  Step {currentStep} of {STEPS.length} ·{" "}
-                  {activeStepMeta.label.replace(/^\d+\.\s*/, "")}
-                </span>
-                <div className="h-1.5 flex-1 rounded-full bg-white/25 overflow-hidden">
-                  <div
-                    className="h-full rounded-full bg-white transition-all duration-300"
-                    style={{ width: `${progressPercent}%` }}
-                  />
-                </div>
-                {isLoadingMcp && (
-                  <span className="rounded-full bg-white/20 px-2 py-0.5 text-xs font-bold text-white animate-pulse shrink-0">
-                    Syncing…
+              <div className="mt-2 space-y-2">
+                <div className="flex items-center gap-3 md:hidden">
+                  <span className="text-xs font-bold text-white whitespace-nowrap">
+                    Step {currentStep} of {STEPS.length} ·{" "}
+                    {activeStepMeta.label.replace(/^\d+\.\s*/, "")}
                   </span>
-                )}
+                  <div className="h-1.5 flex-1 rounded-full bg-white/25 overflow-hidden">
+                    <div
+                      className="h-full rounded-full bg-white transition-all duration-300"
+                      style={{ width: `${progressPercent}%` }}
+                    />
+                  </div>
+                </div>
+
+                <div className="hidden md:grid md:grid-cols-4 gap-2">
+                  {STEPS.map((step) => {
+                    const isActive = step.id === currentStep;
+                    const isDone = step.id < currentStep;
+                    const isLocked =
+                      (step.id >= 2 && !restaurantChosen) ||
+                      (step.id >= 3 && sharedCart.length === 0);
+                    return (
+                      <button
+                        key={step.id}
+                        type="button"
+                        disabled={isLocked}
+                        onClick={() => setCurrentStep(step.id)}
+                        className={`min-h-[44px] rounded-xl px-3 text-left text-xs font-bold transition-colors cursor-pointer disabled:opacity-50 disabled:cursor-not-allowed ${
+                          isActive
+                            ? "bg-white text-[#9A3412] shadow-xs"
+                            : isDone
+                              ? "bg-black/25 text-white hover:bg-black/35"
+                              : "bg-black/15 text-orange-100 hover:bg-black/25"
+                        }`}
+                      >
+                        {step.label}
+                      </button>
+                    );
+                  })}
+                </div>
               </div>
             )}
           </header>
@@ -1308,6 +1352,9 @@ export default function Home() {
                   onCancelOrder={handleCancelOrRecoverOrder}
                   onStartAnotherPool={handleStartAnotherPool}
                   onOrderIndependently={handleOrderIndependentlyRecover}
+                  poolLifecycleState={poolLifecycleState}
+                  isPoolCancelled={isPoolCancelled}
+                  onCancelPool={handleCancelPool}
                   splitMode={splitMode}
                   onChangeSplitMode={(mode) => {
                     setSplitMode(mode);

@@ -63,6 +63,8 @@ interface Step4LiveTrackerProps {
   onCancelOrder: () => void;
   onStartAnotherPool: () => void;
   onOrderIndependently: () => void;
+  poolLifecycleState: string;
+  isPoolCancelled: boolean;
   onRefreshTracking: () => void;
   onFastForwardTracking: () => void;
   onReplayTracking: () => void;
@@ -97,6 +99,8 @@ export function Step4LiveTracker({
   onCancelOrder,
   onStartAnotherPool,
   onOrderIndependently,
+  poolLifecycleState,
+  isPoolCancelled,
   onRefreshTracking,
   onFastForwardTracking,
   onReplayTracking,
@@ -112,6 +116,8 @@ export function Step4LiveTracker({
 }: Step4LiveTrackerProps) {
   const [replayCount, setReplayCount] = useState<number>(0);
   const [reassignOpen, setReassignOpen] = useState<boolean>(false);
+  const [unavailableRunnerId, setUnavailableRunnerId] = useState<string | null>(null);
+  const [reassignedNotice, setReassignedNotice] = useState<string | null>(null);
   const [pendingRepId, setPendingRepId] = useState<string>(
     availableRepresentatives[0]?.id ?? ""
   );
@@ -121,14 +127,19 @@ export function Step4LiveTracker({
 
   const trackerStage = trackingData ? STAGE_TO_INDEX[trackingData.stage] : 0;
   const isFinalStage = trackingData?.stage === "COLLECTED";
+  const isCompletedOrCancelled = isFinalStage || isPoolCancelled;
   const isReadyOrArriving =
-    trackingData?.stage === "ARRIVING_AT_GATE" ||
-    trackingData?.stage === "READY_FOR_PICKUP";
+    !isCompletedOrCancelled &&
+    (trackingData?.stage === "ARRIVING_AT_GATE" ||
+      trackingData?.stage === "READY_FOR_PICKUP");
   const isCooldownActive = trackCooldownSecs > 0;
   const displayEta = (trackingData?.etaMinutes ?? 16) + gateDelayMins;
+  const replacementCandidates = availableRepresentatives.filter(
+    (rep) => rep.id !== unavailableRunnerId && rep.id !== gateRunner.collectorId
+  );
 
   const handleReplayTracker = () => {
-    if (isCooldownActive) return;
+    if (isCooldownActive || isFinalStage) return;
     onReplayTracking();
     setReplayCount((c) => c + 1);
   };
@@ -142,16 +153,24 @@ export function Step4LiveTracker({
 
         <div className="relative z-20 flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <span className="text-xs font-bold uppercase text-[#9A3412]">
-              Order #{placedOrder.orderId}
-            </span>
+            <div className="flex items-center gap-2 flex-wrap">
+              <span className="text-xs font-bold uppercase text-[#9A3412]">
+                Order #{placedOrder.orderId}
+              </span>
+              <span className="rounded-full bg-orange-100 border border-orange-200 px-2 py-0.5 text-xs font-bold text-[#9A3412]">
+                {poolLifecycleState}
+              </span>
+            </div>
             <h3 className="text-sm font-extrabold text-zinc-900">
-              {LIVE_TRACKER_STEPS[trackerStage]} •{" "}
-              {isFinalStage
-                ? "Collected at gate"
-                : trackingData?.stage === "READY_FOR_PICKUP"
-                  ? "Ready at gate"
-                  : `ETA ${displayEta} mins`}
+              {isPoolCancelled
+                ? "Pool Cancelled"
+                : `${LIVE_TRACKER_STEPS[trackerStage]} • ${
+                    isFinalStage
+                      ? "Pickup Completed"
+                      : trackingData?.stage === "READY_FOR_PICKUP"
+                        ? "Ready at gate"
+                        : `ETA ~${displayEta} mins`
+                  }`}
             </h3>
           </div>
           {demoMode && (
@@ -167,7 +186,7 @@ export function Step4LiveTracker({
               <button
                 type="button"
                 onClick={handleReplayTracker}
-                disabled={isCooldownActive}
+                disabled={isCooldownActive || isFinalStage}
                 className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
               >
                 {isCooldownActive ? `Replay in ${trackCooldownSecs}s` : "Replay Tracker"}
@@ -223,7 +242,7 @@ export function Step4LiveTracker({
           </div>
         )}
 
-        {gateDelayMins > 0 && !isFinalStage && (
+        {gateDelayMins > 0 && !isCompletedOrCancelled && (
           <div
             role="status"
             className="relative z-20 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950"
@@ -237,7 +256,10 @@ export function Step4LiveTracker({
           <div className="relative z-20 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-950 space-y-1">
             <p>
               <span className="font-bold">Requested Pickup:</span> {requestedPickupLabel} ·{" "}
-              <span className="font-bold">Estimated Arrival:</span> {estimatedArrivalLabel}
+              <span className="font-bold">
+                {isFinalStage ? "Status:" : "Estimated Arrival:"}
+              </span>{" "}
+              {isFinalStage ? "Pickup Completed" : `${estimatedArrivalLabel} (estimate)`}
             </p>
             <p>
               <span className="font-bold">Approved Gate Drop:</span> {trackingData.dropZoneLabel}{" "}
@@ -411,11 +433,24 @@ export function Step4LiveTracker({
               <span className="text-xs font-bold uppercase text-emerald-800">
                 Campus Gate Handover
               </span>
-              <span className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-xs font-semibold text-zinc-600">
-                Beyond MCP
-              </span>
+              {demoMode && (
+                <span className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-xs font-semibold text-zinc-600">
+                  Proposed Prototype
+                </span>
+              )}
             </div>
-            {gateRunnerMode === "volunteer" ? (
+            {isFinalStage ? (
+              <p className="text-xs font-bold text-emerald-900 mt-0.5">
+                Pickup Completed —{" "}
+                {gateRunnerMode === "volunteer"
+                  ? `Collected at gate by ${gateRunner.collectorFirstName} (${gateRunner.collectorWing})`
+                  : "Collected via Self-Collection at gate"}
+              </p>
+            ) : isPoolCancelled ? (
+              <p className="text-xs font-bold text-red-900 mt-0.5">
+                Pool Cancelled — No gate handover required.
+              </p>
+            ) : gateRunnerMode === "volunteer" ? (
               <p className="text-xs font-bold text-zinc-900 mt-0.5">
                 Voluntary Gate Runner: {gateRunner.collectorFirstName} ({gateRunner.collectorWing})
                 · Handover PIN:{" "}
@@ -428,107 +463,159 @@ export function Step4LiveTracker({
               </p>
             )}
           </div>
-          <button
-            type="button"
-            onClick={onRefreshTracking}
-            disabled={isCooldownActive}
-            className="min-h-[44px] rounded-lg border border-zinc-300 px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
-          >
-            {isCooldownActive ? `Refresh in ${trackCooldownSecs}s` : "Refresh Tracking"}
-          </button>
-        </div>
-
-        {/* Volunteer vs Self-Collection + Reassign with Confirmation */}
-        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-100 p-1">
-          <button
-            type="button"
-            onClick={() => {
-              onChangeGateRunnerMode("volunteer");
-              setRepUnavailableNotice(false);
-            }}
-            className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer ${
-              gateRunnerMode === "volunteer" ? "bg-[#C2410C] text-white" : "text-zinc-700"
-            }`}
-          >
-            Voluntary Gate Runner
-          </button>
-          <button
-            type="button"
-            onClick={() => {
-              onChangeGateRunnerMode("self_collect");
-              setReassignOpen(false);
-            }}
-            className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer ${
-              gateRunnerMode === "self_collect" ? "bg-[#C2410C] text-white" : "text-zinc-700"
-            }`}
-          >
-            Self-Collection
-          </button>
-        </div>
-
-        {gateRunnerMode === "volunteer" && (
-          <div className="flex flex-wrap items-center gap-2">
+          {!isCompletedOrCancelled && (
             <button
               type="button"
-              onClick={() => setReassignOpen((o) => !o)}
-              className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+              onClick={onRefreshTracking}
+              disabled={isCooldownActive}
+              className="min-h-[44px] rounded-lg border border-zinc-300 px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
             >
-              Reassign Representative
+              {isCooldownActive ? `Refresh in ${trackCooldownSecs}s` : "Refresh Tracking"}
             </button>
-            <button
-              type="button"
-              onClick={() => {
-                setRepUnavailableNotice(true);
-                setReassignOpen(true);
-              }}
-              className="min-h-[44px] rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-950 hover:bg-amber-100 cursor-pointer"
-            >
-              Representative Unavailable
-            </button>
-          </div>
-        )}
+          )}
+        </div>
 
-        {repUnavailableNotice && (
-          <p className="text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
-            Current Gate Runner is unavailable. Confirm a replacement below or switch to
-            Self-Collection.
-          </p>
-        )}
-
-        {reassignOpen && (
-          <div className="rounded-xl border border-orange-200 bg-orange-50/50 p-3 space-y-2">
-            <label
-              htmlFor="reassign-rep-select"
-              className="block text-xs font-bold text-zinc-900"
-            >
-              Select replacement Gate Runner &amp; confirm:
-            </label>
-            <div className="flex flex-wrap gap-2">
-              <select
-                id="reassign-rep-select"
-                value={pendingRepId}
-                onChange={(e) => setPendingRepId(e.target.value)}
-                className="min-h-[44px] flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-900"
-              >
-                {availableRepresentatives.map((rep) => (
-                  <option key={rep.id} value={rep.id}>
-                    {rep.firstName} ({rep.wing})
-                  </option>
-                ))}
-              </select>
+        {/* Active-pickup-only Gate Runner controls (never shown after Collected or Cancelled) */}
+        {!isCompletedOrCancelled && (
+          <>
+            <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-100 p-1">
               <button
                 type="button"
                 onClick={() => {
-                  onConfirmReassignRepresentative(pendingRepId);
+                  onChangeGateRunnerMode("volunteer");
+                  setRepUnavailableNotice(false);
+                }}
+                className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer ${
+                  gateRunnerMode === "volunteer" ? "bg-[#C2410C] text-white" : "text-zinc-700"
+                }`}
+              >
+                Voluntary Gate Runner
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  onChangeGateRunnerMode("self_collect");
                   setReassignOpen(false);
                   setRepUnavailableNotice(false);
                 }}
-                className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
+                className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer ${
+                  gateRunnerMode === "self_collect" ? "bg-[#C2410C] text-white" : "text-zinc-700"
+                }`}
               >
-                Confirm Reassignment
+                Self-Collection
               </button>
             </div>
-          </div>
+
+            {gateRunnerMode === "volunteer" && (
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => {
+                    const firstCandidate = replacementCandidates[0]?.id ?? "";
+                    setPendingRepId(firstCandidate);
+                    setReassignOpen((o) => !o);
+                  }}
+                  className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+                >
+                  Reassign Representative
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    setUnavailableRunnerId(gateRunner.collectorId ?? null);
+                    const nextCandidates = availableRepresentatives.filter(
+                      (rep) => rep.id !== gateRunner.collectorId
+                    );
+                    setPendingRepId(nextCandidates[0]?.id ?? "");
+                    setRepUnavailableNotice(true);
+                    setReassignOpen(true);
+                    setReassignedNotice(null);
+                  }}
+                  className="min-h-[44px] rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-950 hover:bg-amber-100 cursor-pointer"
+                >
+                  Mark Runner Unavailable
+                </button>
+              </div>
+            )}
+
+            {reassignedNotice && (
+              <p
+                role="status"
+                className="text-xs font-semibold text-emerald-950 bg-emerald-50 border border-emerald-200 rounded-lg px-3 py-2"
+              >
+                {reassignedNotice}
+              </p>
+            )}
+
+            {repUnavailableNotice && (
+              <p
+                role="status"
+                className="text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2"
+              >
+                {replacementCandidates.length > 0
+                  ? "Current Gate Runner is unavailable. Confirm a replacement below or switch to Self-Collection."
+                  : "No other volunteers remain. Switch to Self-Collection at the gate."}
+              </p>
+            )}
+
+            {reassignOpen && (
+              <div className="rounded-xl border border-orange-200 bg-orange-50/50 p-3 space-y-2">
+                {replacementCandidates.length === 0 ? (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      onChangeGateRunnerMode("self_collect");
+                      setReassignOpen(false);
+                      setRepUnavailableNotice(false);
+                    }}
+                    className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
+                  >
+                    Switch to Self-Collection
+                  </button>
+                ) : (
+                  <>
+                    <label
+                      htmlFor="reassign-rep-select"
+                      className="block text-xs font-bold text-zinc-900"
+                    >
+                      Select replacement Gate Runner &amp; confirm:
+                    </label>
+                    <div className="flex flex-wrap gap-2">
+                      <select
+                        id="reassign-rep-select"
+                        value={pendingRepId}
+                        onChange={(e) => setPendingRepId(e.target.value)}
+                        className="min-h-[44px] flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-900"
+                      >
+                        {replacementCandidates.map((rep) => (
+                          <option key={rep.id} value={rep.id}>
+                            {rep.firstName} ({rep.wing})
+                          </option>
+                        ))}
+                      </select>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          const chosen = replacementCandidates.find((r) => r.id === pendingRepId);
+                          if (!chosen) return;
+                          onConfirmReassignRepresentative(chosen.id);
+                          setReassignOpen(false);
+                          setRepUnavailableNotice(false);
+                          setUnavailableRunnerId(null);
+                          setReassignedNotice(
+                            `Gate Runner reassigned to ${chosen.firstName} (${chosen.wing}).`
+                          );
+                        }}
+                        className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
+                      >
+                        Confirm Reassignment
+                      </button>
+                    </div>
+                  </>
+                )}
+              </div>
+            )}
+          </>
         )}
 
         {/* Individually Labelled Meals for Gate Handover */}

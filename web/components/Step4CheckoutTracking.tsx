@@ -46,6 +46,9 @@ interface Step4CheckoutTrackingProps {
   onCancelOrder: () => void;
   onStartAnotherPool: () => void;
   onOrderIndependently: () => void;
+  poolLifecycleState: string;
+  isPoolCancelled: boolean;
+  onCancelPool: () => void;
   splitMode: "equal" | "itemized";
   onChangeSplitMode: (mode: "equal" | "itemized") => void;
   memberShares: MemberShareItem[];
@@ -109,6 +112,9 @@ export function Step4CheckoutTracking({
   onCancelOrder,
   onStartAnotherPool,
   onOrderIndependently,
+  poolLifecycleState,
+  isPoolCancelled,
+  onCancelPool,
   splitMode,
   onChangeSplitMode,
   memberShares,
@@ -151,13 +157,23 @@ export function Step4CheckoutTracking({
   return (
     <div className="flex flex-col gap-4">
       {!placedOrder ? (
-        <section className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
+        <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
+        <section className="lg:col-span-7 rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
-            <h3 className="text-sm font-bold text-zinc-900">Auto-Split UPI Checkout</h3>
+            <div className="flex items-center gap-2 flex-wrap">
+              <h3 className="text-sm font-bold text-zinc-900">Review &amp; Auto-Split</h3>
+              <span className="rounded-full bg-orange-100 border border-orange-200 px-2 py-0.5 text-xs font-bold text-[#9A3412]">
+                {poolLifecycleState}
+              </span>
+            </div>
             <span className="rounded-full bg-[#C2410C] px-3 py-1 text-sm font-extrabold text-white">
               Final Total: ₹{squadTotalOrder}
             </span>
           </div>
+          <p className="text-xs text-zinc-600">
+            Shared delivery &amp; platform fees and coupons are split evenly across active payers;
+            Itemized Split adds each student&apos;s own dishes.
+          </p>
           {demoMode && (
             <div className="flex flex-wrap gap-1.5">
               <EvidenceChip id="paymentFriction" />
@@ -333,6 +349,35 @@ export function Step4CheckoutTracking({
             </div>
           )}
 
+          {isPoolCancelled && (
+            <div
+              role="status"
+              className="rounded-xl border border-red-300 bg-red-50 p-3 space-y-2 text-xs text-red-900"
+            >
+              <p className="font-bold">This pool has been cancelled.</p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={onStartAnotherPool}
+                  className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 font-bold text-white cursor-pointer"
+                >
+                  Start Another Pool
+                </button>
+                <button
+                  type="button"
+                  onClick={onOrderIndependently}
+                  className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 font-bold text-zinc-800 cursor-pointer"
+                >
+                  Order Independently
+                </button>
+              </div>
+            </div>
+          )}
+
+        </section>
+
+        <section className="lg:col-span-5 rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
+          <h3 className="text-sm font-bold text-zinc-900">Confirm &amp; Pay (Simulated)</h3>
           {/* Host UPI Handle */}
           <div>
             <label htmlFor="host-upi-handle" className="block text-xs font-semibold text-zinc-700 mb-1">
@@ -421,23 +466,36 @@ export function Step4CheckoutTracking({
             <button
               type="button"
               onClick={onPlaceSquadOrder}
-              disabled={!confirmedByHost || !canPlaceOrder || isLoadingMcp}
+              disabled={!confirmedByHost || !canPlaceOrder || isPoolCancelled || isLoadingMcp}
               className="flex-1 min-h-[44px] rounded-xl bg-[#C2410C] py-3 px-4 text-sm font-bold text-white hover:bg-[#9A3412] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
-              {isLoadingMcp ? "Placing Order..." : "Place Squad Order"}
+              {isLoadingMcp ? "Placing Order..." : "Place Squad Order (Simulated)"}
             </button>
+            {!isPoolCancelled && (
+              <button
+                type="button"
+                onClick={onCancelPool}
+                className="min-h-[44px] rounded-xl border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer transition-colors"
+              >
+                Cancel Pool
+              </button>
+            )}
             {demoMode && (
               <button
                 type="button"
                 onClick={onSimulateTimeoutOrder}
-                disabled={!confirmedByHost || !canPlaceOrder || isLoadingMcp}
+                disabled={!confirmedByHost || !canPlaceOrder || isPoolCancelled || isLoadingMcp}
                 className="min-h-[44px] rounded-xl border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
               >
                 Simulate Timeout
               </button>
             )}
           </div>
+          <p className="text-xs text-zinc-500">
+            Simulated UPI checkout — no real money is charged.
+          </p>
         </section>
+        </div>
       ) : (
         <div className="space-y-3">
           {orderNotice && (
@@ -479,6 +537,8 @@ export function Step4CheckoutTracking({
           onCancelOrder={onCancelOrder}
           onStartAnotherPool={onStartAnotherPool}
           onOrderIndependently={onOrderIndependently}
+          poolLifecycleState={poolLifecycleState}
+          isPoolCancelled={isPoolCancelled}
           onSettleDue={onSettleDue}
         />
         </div>

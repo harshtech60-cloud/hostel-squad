@@ -985,6 +985,33 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
   },
 ] as const;
 
+export type PoolLifecycleState =
+  | "Open"
+  | "Closing Soon"
+  | "Awaiting Confirmation"
+  | "Payment Pending"
+  | "Confirmed"
+  | "Expired"
+  | "Cancelled";
+
+export function getPoolLifecycleState(params: {
+  isCancelled: boolean;
+  isPoolClosed: boolean;
+  secondsLeft: number;
+  hasPlacedOrder: boolean;
+  isAllPaid: boolean;
+  isAwaitingConfirmation: boolean;
+}): PoolLifecycleState {
+  if (params.isCancelled) return "Cancelled";
+  if (params.hasPlacedOrder) {
+    return params.isAllPaid ? "Confirmed" : "Payment Pending";
+  }
+  if (params.isPoolClosed) return "Expired";
+  if (params.isAwaitingConfirmation) return "Awaiting Confirmation";
+  if (params.secondsLeft > 0 && params.secondsLeft <= 120) return "Closing Soon";
+  return "Open";
+}
+
 export function findCompatiblePools(
   pools: readonly WingPool[],
   filter: {
@@ -1284,17 +1311,19 @@ export function settleDuesEntry(ledger: readonly DuesEntry[], dueId: string): Du
 }
 
 export interface GateRunnerAssignment {
+  collectorId?: string;
   collectorFirstName: string;
   collectorWing: string;
   handoverCode: string;
 }
 
 export function assignGateRunner(
-  joinedMembers: readonly Pick<MemberPreferences, "firstName" | "wing">[],
+  joinedMembers: readonly (Pick<MemberPreferences, "firstName" | "wing"> & { id?: string })[],
   rotationIndex = 0
 ): GateRunnerAssignment {
   if (joinedMembers.length === 0) {
     return {
+      collectorId: undefined,
       collectorFirstName: "Aarav",
       collectorWing: "Hostel H4 - Wing B",
       handoverCode: "4829",
@@ -1304,6 +1333,7 @@ export function assignGateRunner(
   const chosen = joinedMembers[index];
   const codeNum = 1000 + ((index * 173 + chosen.firstName.length * 97) % 9000);
   return {
+    collectorId: chosen.id,
     collectorFirstName: chosen.firstName,
     collectorWing: chosen.wing,
     handoverCode: String(codeNum),
