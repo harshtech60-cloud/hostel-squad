@@ -84,10 +84,12 @@ body {
 
 [data-theme="midnight"] main .bg-orange-50,
 [data-theme="midnight"] main .bg-orange-50\/90,
+[data-theme="midnight"] main .bg-orange-50\/60,
 [data-theme="midnight"] main .bg-orange-50\/50,
 [data-theme="midnight"] main .bg-orange-50\/40,
 [data-theme="midnight"] main .bg-orange-100,
 [data-theme="midnight"] .ops-surface .bg-orange-50,
+[data-theme="midnight"] .ops-surface .bg-orange-50\/60,
 [data-theme="midnight"] .ops-surface .bg-orange-100 {
   background-color: var(--hs-surface-warm);
   color: var(--hs-text-primary);
@@ -95,8 +97,10 @@ body {
 }
 
 [data-theme="midnight"] main .bg-emerald-50,
+[data-theme="midnight"] main .bg-emerald-50\/70,
 [data-theme="midnight"] main .bg-emerald-100,
 [data-theme="midnight"] .ops-surface .bg-emerald-50,
+[data-theme="midnight"] .ops-surface .bg-emerald-50\/70,
 [data-theme="midnight"] .ops-surface .bg-emerald-100 {
   background-color: var(--hs-surface-success);
   color: #ecfdf5;

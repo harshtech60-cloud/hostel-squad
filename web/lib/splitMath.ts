@@ -56,14 +56,14 @@ function distributeByLargestRemainder(exactValues: number[], targetSum: number):
     }
   } else if (diff < 0) {
     remainders.sort((a, b) => a.rem - b.rem || a.idx - b.idx);
-    let safety = 0;
-    while (diff < 0 && safety < n * 4) {
-      const targetIdx = remainders[safety % n].idx;
+    let idx = 0;
+    while (diff < 0 && floored.some((v) => v > 0)) {
+      const targetIdx = remainders[idx % n].idx;
       if (floored[targetIdx] > 0) {
         floored[targetIdx] -= 1;
         diff += 1;
       }
-      safety += 1;
+      idx += 1;
     }
   }
 

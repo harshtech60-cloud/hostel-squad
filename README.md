@@ -1,94 +1,74 @@
-# Hostel Squad — Swiggy Campus Group Ordering
+# Hostel Squad
 
-A responsive Next.js 16 prototype for **campus group food ordering and Wing-Pool fee splitting** built around the **Swiggy Food MCP (`https://mcp.swiggy.com/food`)** schema.
-
-Designed for both **Hostel Wings** and **PG / Flat Clusters**, Hostel Squad lets campus friends assemble a squad, rank campus restaurants with a deterministic **Blend Score** across diet, budget cap, and mood, share a single restaurant cart, pool `₹40` delivery + `₹18` platform fees with nearby wingmates, and split the exact integer-rupee total via UPI.
+Group order for a hostel wing: pooled fees, one gate drop, UPI split, dues ledger.
 
 ---
 
-## Architecture
+## 1. Hostel Squad
 
-```text
-hostel-squad/
-├── AGENTS.md                         # Swiggy Builders Club MCP doc rules
-├── netlify.toml                      # Netlify Next.js build config (base = "web")
-├── README.md
-└── web/
-    ├── app/
-    │   ├── layout.tsx                # Geist fonts & metadata
-    │   ├── globals.css               # Tailwind v4 + light/midnight theme tokens
-    │   ├── page.tsx                  # Main 4-step coordinator + sticky desktop inspector
-    │   └── join/[code]/page.tsx      # Same-browser QR/link join route
-    ├── components/
-    │   ├── ConfettiBurst.tsx         # Zero-dependency canvas confetti
-    │   ├── EvidenceChip.tsx          # Pilot survey (n=21) evidence pill
-    │   ├── McpInspectorPanel.tsx     # Desktop side panel & mobile bottom drawer
-    │   ├── SquadQrCode.tsx           # Scannable QR code canvas component
-    │   ├── Step1SquadSetup.tsx       # Living setup, drop zones, QR & Blend Score
-    │   ├── Step2GroupCart.tsx        # Menu search, friend switcher, cart & coupons
-    │   ├── Step3WingPool.tsx         # Restaurant-tied Wing-Pools & Solo vs Squad
-    │   ├── Step4CheckoutTracking.tsx # Exact UPI split, host confirm & timeout check
-    │   ├── Step4LiveTracker.tsx      # Auto-tracker, Gate Runner, Impact & Dues
-    │   ├── SwiggyOpsView.tsx         # Static supply-side gate batching dashboard
-    │   └── useCountUp.ts             # 600ms eased number count-up hook
-    └── lib/
-        ├── splitMath.ts              # Pure largest-remainder split + dev invariant
-        ├── surveyEvidence.ts         # Pilot survey (n=21) constants
-        ├── squadSync.ts              # BroadcastChannel + localStorage tab sync
-        └── swiggyMcpMock.ts          # 11 simulated Food MCP tools & domain helpers
-```
+Hostel Squad is a campus group-ordering prototype built around Swiggy's Food MCP schema so students in a hostel wing or PG/flat cluster can pool one restaurant order, drop it at one verified gate, split the exact bill via UPI, and track carried-over dues.
 
 ---
 
-## Features-to-Survey-Evidence Table
+## 2. The Problem
 
-All campus stats come from our pilot survey (`n = 21`, single campus):
-
-| Feature | Survey Evidence (`n = 21`) | Where Shown |
-| --- | --- | --- |
-| **Squad Setup & PG/Hostel Toggle** | `15/21` order in a group at least half the time (`groupOften`); `10/21` live in PG or flat, `6` hostel, `5` day scholars (`pgFlat`) | Step 1 (`EvidenceChip`) |
-| **Restaurant-Tied Wing-Pool** | `16/21` cancelled an order under `₹120` because of fees (`cancelledSmallOrders`); `16/21` rated pooled `₹0` delivery 4–5 out of 5 (`wantPooledFees`) | Step 3 (`EvidenceChip`) |
-| **Exact UPI Auto-Split** | `17/21` faced delays, awkwardness, or forgotten payments splitting bills (`paymentFriction`); `10/21` one person pays & chases on UPI (`hostChases`); `8/21` wait for everyone to pay before ordering (`waitFirst`); `19/21` rated auto-split 4–5 out of 5 (`wantAutoSplit`) | Step 4 (`EvidenceChip`) |
-| **Gate Runner, Weekly Budget Guardrail, Midnight Mode** | Marked as **Extra** (no survey evidence attached) | Header, Step 3, Step 4 |
+In our pilot survey (`n = 21`, convenience sample from college groups):
+- **17/21** faced delays or awkwardness splitting bills.
+- **16/21** cancelled an order under ₹120 because of fees.
 
 ---
 
-## What Is Simulated
+## 3. What Is Real vs Simulated
 
-This is a **frontend-only prototype** with no backend server:
-- **Swiggy Food MCP Layer (`web/lib/swiggyMcpMock.ts`):** Labeled *"Simulated, mirrors official schema"*. All 11 Food MCP tools (`search_restaurants`, `search_menu`, `get_addresses`, `get_food_cart`, `update_food_cart`, `fetch_food_coupons`, `apply_food_coupon`, `place_food_order`, `check_payment_status`, `track_food_order`, `get_food_orders`) run in-memory with 400–800 ms simulated latency. There is **no real Swiggy API integration** or live UPI payment gateway.
-- **Deterministic Blend Score (`computeBlendScore`):** Pure rule-based scoring out of 100 over diet compatibility, menu price vs. budget cap, and mood tag overlap. There is **no AI/LLM inference**.
-- **Same-Browser Tab Sync (`web/lib/squadSync.ts`):** Uses `BroadcastChannel('hostel-squad-sync')` with a `localStorage` fallback. Live sync works **between tabs of the same browser only** — not across separate phones or devices.
-- **College Email Check (`/join/[code]`):** Client-side regex check for `.ac.in`, `.edu`, or `.edu.in` suffixes (production would use Swiggy Student Rewards login).
-- **Swiggy Ops View (`web/components/SwiggyOpsView.tsx`):** Static illustrative supply-side gate-batching metrics.
+- **Simulated Swiggy Food MCP Layer:** The Swiggy Food MCP layer is **SIMULATED** client-side in `web/lib/swiggyMcpMock.ts` and mirrors the official tool schema (`search_restaurants`, `search_menu`, `get_addresses`, `get_food_cart`, `update_food_cart`, `fetch_food_coupons`, `apply_food_coupon`, `place_food_order`, `check_payment_status`, `track_food_order`, `get_food_orders`).
+- **No Backend / No Real Payments:** There is no backend server, no database, and no real UPI payment processing.
+- **Same-Browser Tab Sync:** Cross-tab sync uses `BroadcastChannel` (with a `localStorage` fallback) and works only inside one browser.
+- **Deterministic Math & Rules:** `computeSplit` (`web/lib/splitMath.ts`) runs exact largest-remainder integer-rupee rounding; restaurant ranking (`computeBlendScore`) is deterministic rule-based scoring, not AI.
 
 ---
 
-## How to Record the Demo from Localhost
+## 4. How It Differs from Swiggy's Existing Group Ordering
 
-1. **Start the dev server:**
-   ```bash
-   cd web
-   npm install
-   npm run dev
-   ```
-2. **Open with `?demo=1`:**
-   Visit `http://localhost:3000/?demo=1` (on desktop `>= 1024px` so the **Swiggy MCP Inspector** side panel is visible on the right).
-3. **Optional — Show same-browser QR/tab join:**
-   - On **Step 1**, copy or click **Open `/join/...` in new tab** in the same browser.
-   - Submit a friend's name, wing, `.ac.in`/`.edu` email, diet, budget cap, and mood; show the friend appearing live in the host tab.
-4. **Preload & walk through Steps 3 → 4:**
-   - Click **Load demo data** in the top header (visible only with `?demo=1`). It adds 4 items across the 3 squad members on the top-Blend restaurant, joins the matching Wing-Pool, syncs `update_food_cart`, and jumps to **Step 3**.
-   - Toggle **Equal Split** vs **Itemized Split** on **Step 4**, confirm the order total, click **Place Squad Order via Food MCP**, mark members **Paid**, and watch the live tracker + **Gate Runner** + **Impact Receipt**.
-   - Toggle **🌙 Midnight Mode** in the header to show the dark theme.
+- **Wing-level pooled gate drop:** Batches neighbors in the same hostel wing or PG/flat cluster into one gate drop zone instead of separate deliveries.
+- **Fee-pooling:** Splits delivery and platform fees across all active payers in the pool.
+- **UPI split with exact-sum rounding:** Uses `computeSplit` with largest-remainder rounding so member shares always sum exactly to the order total across equal and itemized modes.
+- **Dues ledger:** Tracks unpaid shares across orders so the host does not lose track when a friend settles late.
 
 ---
 
-## Verification
+## 5. How to Run
 
 ```bash
 cd web
-npx tsc --noEmit
-npm run lint
-npx next build --webpack
+npm install
+npm run dev
 ```
+
+- Open `http://localhost:3000`
+- Open `http://localhost:3000/?demo=1` to reveal the **Load demo data** button in the header.
+
+---
+
+## 6. Demo Script
+
+1. Open `http://localhost:3000/?demo=1` (desktop view shows the **Swiggy MCP Inspector** side panel).
+2. On **Step 1**, choose **Hostel Wing** or **PG / Flat**, pick a gate drop zone, optionally open `/join/...` in another tab of the same browser to add a friend, and review the Blend Score rankings.
+3. Click **Load demo data** in the header (or select a restaurant and add dishes on **Step 2**) to jump to **Step 3** with a populated cart and matching wing-pool.
+4. On **Step 3**, toggle joining the restaurant- and wing-matched pool and inspect the **Solo vs Squad** per-person fee savings.
+5. On **Step 4**, switch between **Equal Split** and **Itemized Split**, optionally apply an eligible coupon (`Coupon -₹X`), confirm the order, and click **Place Squad Order via Food MCP** (or **Simulate Timeout** to demonstrate `get_food_orders` recovery).
+6. Mark payers **Paid** to see **All Paid**, the live order tracker, **Gate Runner** handover PIN, **Impact Receipt**, and **Squad Dues Ledger**.
+
+---
+
+## 7. Limitations and Production Path
+
+- **Realtime backend:** Replace `BroadcastChannel` with a realtime backend (e.g. WebSocket) for true multi-device sync across phones.
+- **Real Swiggy MCP with OAuth:** Connect to live Swiggy MCP endpoints using OAuth (invite-only access).
+- **Host as payer of record:** In the prototype and single-cart flow, the host places the consolidated order on one account and collects shares via UPI.
+- **College-email check via Student Rewards:** Replace the simulated `.ac.in` / `.edu` / `.edu.in` suffix check with Swiggy Student Rewards authentication.
+
+---
+
+## 8. Prototype Scope
+
+Do not deploy publicly: this prototype is for hackathon review only.

@@ -25,8 +25,9 @@ const MOOD_OPTIONS: readonly { id: MoodTag; label: string }[] = [
 ] as const;
 
 function formatTimer(seconds: number): string {
-  const mins = Math.floor(seconds / 60);
-  const secs = seconds % 60;
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
   return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
 }
 
@@ -108,8 +109,11 @@ function JoinSquadInner() {
     return () => clearInterval(timer);
   }, [closesAtMs]);
 
+  const isPoolClosed = secondsLeft <= 0;
+
   const handleJoinSubmit = (e: React.FormEvent) => {
     e.preventDefault();
+    if (isPoolClosed) return;
     const cleanedName = firstName.trim() || "Guest";
     const cleanedWing = wing.trim() || sessionMeta.wing;
 
@@ -147,9 +151,11 @@ function JoinSquadInner() {
             </div>
             <div className="rounded-xl bg-black/20 px-2.5 py-1 text-right shrink-0">
               <div className="text-xs font-semibold uppercase text-orange-100">
-                Pool Closes
+                {isPoolClosed ? "Status" : "Pool Closes"}
               </div>
-              <div className="font-mono text-sm font-extrabold">{formatTimer(secondsLeft)}</div>
+              <div className="font-mono text-sm font-extrabold">
+                {isPoolClosed ? "Pool closed" : formatTimer(secondsLeft)}
+              </div>
             </div>
           </div>
           <div className="mt-2.5 flex items-center justify-between gap-2 text-xs">
@@ -163,6 +169,15 @@ function JoinSquadInner() {
         <main className="p-5">
           {!joinedMember ? (
             <form onSubmit={handleJoinSubmit} className="space-y-4">
+              {isPoolClosed && (
+                <div
+                  role="status"
+                  className="rounded-xl border border-red-200 bg-red-50 px-3.5 py-2.5 text-xs font-bold text-red-900"
+                >
+                  This pool has closed
+                </div>
+              )}
+              <fieldset disabled={isPoolClosed} className="space-y-4 disabled:opacity-60">
               {/* First Name + Wing */}
               <div className="space-y-3">
                 <div>
@@ -321,10 +336,12 @@ function JoinSquadInner() {
 
               <button
                 type="submit"
-                className="w-full min-h-[44px] rounded-xl bg-[#C2410C] px-4 py-3 text-sm font-bold text-white hover:bg-[#9A3412] transition-colors shadow-xs cursor-pointer"
+                disabled={isPoolClosed}
+                className="w-full min-h-[44px] rounded-xl bg-[#C2410C] px-4 py-3 text-sm font-bold text-white hover:bg-[#9A3412] disabled:opacity-40 disabled:cursor-not-allowed transition-colors shadow-xs cursor-pointer"
               >
-                Join Squad &amp; Sync Preferences
+                {isPoolClosed ? "Pool Closed" : "Join Squad & Sync Preferences"}
               </button>
+              </fieldset>
               <p className="text-xs text-zinc-500 text-center">
                 Simulated cross-tab sync in this browser (no backend server).
               </p>

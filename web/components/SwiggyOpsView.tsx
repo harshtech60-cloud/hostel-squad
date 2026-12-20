@@ -11,25 +11,25 @@ export function SwiggyOpsView() {
         </span>
         <h2 className="text-lg font-bold">Batched Drops per Campus Gate</h2>
         <p className="text-xs text-zinc-600">
-          Static simulation of how Wing-Pool gate batching frees rider capacity.
+          Static example simulation of how Wing-Pool gate batching frees rider capacity.
         </p>
       </div>
 
       <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
         <div className="rounded-xl border border-orange-200 bg-orange-50/60 p-3 text-zinc-900">
-          <p className="text-xs font-semibold text-zinc-600 uppercase">Batched</p>
+          <p className="text-xs font-semibold text-zinc-600 uppercase">Batched (example)</p>
           <p className="text-lg font-extrabold text-[#9A3412]">14 Orders</p>
           <p className="text-xs text-zinc-700">→ 4 Rider Drops</p>
         </div>
         <div className="rounded-xl border border-emerald-200 bg-emerald-50/70 p-3 text-zinc-900">
-          <p className="text-xs font-semibold text-zinc-600 uppercase">Gate Wait</p>
+          <p className="text-xs font-semibold text-zinc-600 uppercase">Gate Wait (assumed)</p>
           <p className="text-lg font-extrabold text-emerald-800">~2 mins</p>
           <p className="text-xs text-zinc-700">Down from ~10m</p>
         </div>
         <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 text-zinc-900">
-          <p className="text-xs font-semibold text-zinc-600 uppercase">Fleet Freed</p>
+          <p className="text-xs font-semibold text-zinc-600 uppercase">Fleet Freed (example)</p>
           <p className="text-lg font-extrabold text-zinc-900">+38%</p>
-          <p className="text-xs text-zinc-700">10 trips saved</p>
+          <p className="text-xs text-zinc-700">10 trips saved (assumed)</p>
         </div>
       </div>
 
@@ -50,7 +50,7 @@ export function SwiggyOpsView() {
                 {3 + (idx % 2)} orders → 1 drop
               </span>
               <p className="text-xs text-zinc-600 mt-0.5">
-                Wait cut: ~10m → {Math.max(2, 10 - gate.etaSavedMins)}m
+                Wait cut (assumed): ~10m → {Math.max(2, 10 - gate.etaSavedMins)}m
               </p>
             </div>
           </div>

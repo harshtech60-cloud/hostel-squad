@@ -4,6 +4,7 @@ import { useEffect, useState } from "react";
 import { ConfettiBurst } from "@/components/ConfettiBurst";
 import { useCountUp } from "@/components/useCountUp";
 import {
+  RIDER_MIN_PER_DELIVERY,
   formatPaymentStatus,
   type CheckPaymentStatusData,
   DuesEntry,
@@ -248,8 +249,10 @@ export function Step4LiveTracker({
             </a>
           </div>
           <p className="text-zinc-800 font-semibold">
-            {impactReceipt.ordersBatched} orders → 1 delivery · ₹{animatedSaved} saved ·{" "}
-            {impactReceipt.riderMinutesSaved} rider-mins saved
+            {impactReceipt.ordersBatched}{" "}
+            {impactReceipt.ordersBatched === 1 ? "order" : "orders"} → 1 delivery · ₹{animatedSaved}{" "}
+            saved per person · ~{impactReceipt.riderMinutesSaved} rider-mins saved (assumed{" "}
+            {RIDER_MIN_PER_DELIVERY} min per delivery)
           </p>
         </div>
 
@@ -281,7 +284,7 @@ export function Step4LiveTracker({
                   className="flex items-center justify-between gap-2 rounded-lg border border-zinc-200 px-3 py-2 text-xs"
                 >
                   <span>
-                    {due.fromFirstName} owes {due.toFirstName} ₹{due.amount} ({due.reason})
+                    {due.fromFirstName} owes {due.toFirstName} ₹{due.amount} · {due.reason}
                   </span>
                   <button
                     type="button"

@@ -247,6 +247,7 @@ export interface PlaceFoodOrderParams {
   upiHandle?: string;
   note?: string;
   simulateTimeout?: boolean;
+  timeoutOrderExists?: boolean;
 }
 
 export type OrderPaymentStatus = "PENDING_PAYMENT" | "PAID";
@@ -803,6 +804,52 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     platformFee: 18,
   },
   {
+    poolId: "pool_dosa_h4",
+    restaurantId: "rest_campus_104",
+    restaurantName: "South Campus Dosa Corner",
+    wing: "Hostel H4 - Wing B",
+    closesAtSeconds: 450,
+    joinedMembers: [
+      {
+        id: "wm_11",
+        firstName: "Riya",
+        wing: "Hostel H4 - Wing B",
+        items: [{ menu_item_id: "item_104_1", name: "Butter Masala Dosa", price: 110, quantity: 1 }],
+      },
+      {
+        id: "wm_12",
+        firstName: "Arjun",
+        wing: "Hostel H4 - Wing B",
+        items: [{ menu_item_id: "item_104_2", name: "3 Idli + 1 Medu Vada Combo", price: 85, quantity: 1 }],
+      },
+    ],
+    deliveryFee: 40,
+    platformFee: 18,
+  },
+  {
+    poolId: "pool_maggi_pg",
+    restaurantId: "rest_campus_101",
+    restaurantName: "Midnight Maggi & Chai Point",
+    wing: "Sunrise PG - North Lane",
+    closesAtSeconds: 510,
+    joinedMembers: [
+      {
+        id: "wm_13",
+        firstName: "Siddharth",
+        wing: "Sunrise PG - North Lane",
+        items: [{ menu_item_id: "item_101_2", name: "Double Cheese Corn Maggi", price: 95, quantity: 1 }],
+      },
+      {
+        id: "wm_14",
+        firstName: "Nikhil",
+        wing: "Sunrise PG - North Lane",
+        items: [{ menu_item_id: "item_101_4", name: "Bun Maska & Adrak Chai", price: 75, quantity: 1 }],
+      },
+    ],
+    deliveryFee: 40,
+    platformFee: 18,
+  },
+  {
     poolId: "pool_dosa_pg",
     restaurantId: "rest_campus_104",
     restaurantName: "South Campus Dosa Corner",
@@ -1188,6 +1235,9 @@ export interface ImpactReceipt {
   riderMinutesSaved: number;
 }
 
+/** Assumed rider minutes saved per batched delivery; not measured data. */
+export const RIDER_MIN_PER_DELIVERY = 8 as const;
+
 export function calculateImpactReceipt(params: {
   ordersBatched: number;
   rupeesSaved: number;
@@ -1195,7 +1245,7 @@ export function calculateImpactReceipt(params: {
 }): ImpactReceipt {
   const ordersBatched = Math.max(1, Math.floor(params.ordersBatched));
   const deliveriesSaved = Math.max(0, ordersBatched - 1);
-  const minsSavedPerOrder = params.minsSavedPerOrder ?? 8;
+  const minsSavedPerOrder = params.minsSavedPerOrder ?? RIDER_MIN_PER_DELIVERY;
   return {
     ordersBatched,
     deliveriesSaved,
@@ -1769,12 +1819,37 @@ export async function place_food_order(
       if (params.simulateTimeout) {
         const timeoutOrderId = nextId("ord");
         const cartSnap = currentCart;
-        if (cartSnap) {
+        const orderExists = params.timeoutOrderExists ?? true;
+        if (cartSnap && orderExists) {
+          const payableAmount = params.totalAmount ?? cartSnap.billDetails.toPay;
+          const paymentRecords: MemberPaymentRecord[] =
+            params.memberShares && params.memberShares.length > 0
+              ? params.memberShares.map((m) => ({
+                  memberId: m.memberId,
+                  firstName: m.firstName,
+                  wing: m.wing,
+                  amount: m.amount,
+                  status: params.paymentMethod === "UPI" ? "PENDING_PAYMENT" : "PAID",
+                }))
+              : computeSplit({
+                  items: [],
+                  payers: DEFAULT_SQUAD_MEMBERS,
+                  deliveryFee: payableAmount,
+                  platformFee: 0,
+                  mode: "equal",
+                }).shares.map((s) => ({
+                  memberId: s.payer.id,
+                  firstName: s.payer.firstName,
+                  wing: s.payer.wing,
+                  amount: s.amount,
+                  status: params.paymentMethod === "UPI" ? "PENDING_PAYMENT" : "PAID",
+                }));
+          orderPaymentMap.set(timeoutOrderId, paymentRecords);
           recentOrdersHistory.unshift({
             orderId: timeoutOrderId,
             restaurantName: cartSnap.restaurantName,
             status: "PENDING_PAYMENT",
-            toPay: params.totalAmount ?? cartSnap.billDetails.toPay,
+            toPay: payableAmount,
             itemCount: cartSnap.items.reduce((sum, i) => sum + i.quantity, 0),
             placedAt: "Just now",
           });

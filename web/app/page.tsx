@@ -17,6 +17,7 @@ import {
   INITIAL_DUES_LEDGER,
   MCP_SIMULATION_LABEL,
   OPEN_WING_POOLS,
+  RIDER_MIN_PER_DELIVERY,
   VERIFIED_GATE_ADDRESSES,
   addDuesEntry,
   apply_food_coupon,
@@ -56,6 +57,8 @@ import {
   subscribeSquadEvents,
 } from "@/lib/squadSync";
 import { computeSplit } from "@/lib/splitMath";
+
+const POLL_MS = 10000;
 
 const STEPS = [
   { id: 1, label: "1. Squad", title: "1. Squad", subtitle: "Set preferences & compute Blend Score" },
@@ -143,6 +146,7 @@ export default function Home() {
   const [splitMode, setSplitMode] = useState<"equal" | "itemized">("itemized");
   const [confirmedByHost, setConfirmedByHost] = useState<boolean>(false);
   const [hostUpiHandle, setHostUpiHandle] = useState<string>("aarav.h4@okicici");
+  const [timeoutOrderExists, setTimeoutOrderExists] = useState<boolean>(true);
   const [orderNotice, setOrderNotice] = useState<string | null>(null);
   const [placedOrder, setPlacedOrder] = useState<PlaceFoodOrderData | null>(null);
   const [paymentData, setPaymentData] = useState<CheckPaymentStatusData | null>(null);
@@ -330,6 +334,14 @@ export default function Home() {
     setLivingSetup(nextSetup);
     const nextWing = nextSetup === "hostel" ? HOSTEL_WINGS[0] : PG_WINGS[0];
     setWing(nextWing);
+    setJoinedPoolIds({});
+    setCustomPoolStarted(false);
+    const allPooledIds = new Set(OPEN_WING_POOLS.flatMap((p) => p.joinedMembers.map((jm) => jm.id)));
+    const cleanedCart = sharedCart.filter((entry) => !allPooledIds.has(entry.memberId));
+    if (cleanedCart.length !== sharedCart.length) {
+      setSharedCart(cleanedCart);
+      await syncCart(cleanedCart);
+    }
     setSquadCode(
       nextWing
         .toUpperCase()
@@ -376,7 +388,9 @@ export default function Home() {
   const handleSelectRestaurant = async (restaurant: SwiggyRestaurant) => {
     setSelectedRestaurant(restaurant);
     setRestaurantChosen(true);
-    const matchingPool = OPEN_WING_POOLS.find((p) => p.restaurantId === restaurant.id);
+    const matchingPool = OPEN_WING_POOLS.find(
+      (p) => p.restaurantId === restaurant.id && p.wing === wing
+    );
     setSelectedPoolId(matchingPool ? matchingPool.poolId : "");
     setJoinedPoolIds({});
     setCustomPoolStarted(false);
@@ -522,7 +536,7 @@ export default function Home() {
 
   const handleTogglePool = async (poolId: string) => {
     const pool = OPEN_WING_POOLS.find((p) => p.poolId === poolId);
-    if (!pool || pool.restaurantId !== selectedRestaurant.id) return;
+    if (!pool || pool.restaurantId !== selectedRestaurant.id || pool.wing !== wing) return;
 
     const wasJoined = Boolean(joinedPoolIds[poolId]);
     const pooledIds = new Set(pool.joinedMembers.map((jm) => jm.id));
@@ -551,7 +565,16 @@ export default function Home() {
   };
 
   const activePool =
-    OPEN_WING_POOLS.find((p) => p.restaurantId === selectedRestaurant.id) ?? null;
+    OPEN_WING_POOLS.find((p) => p.restaurantId === selectedRestaurant.id && p.wing === wing) ??
+    null;
+  const activePoolSecondsLeft = activePool
+    ? Math.max(0, poolCountdowns[activePool.poolId] ?? activePool.closesAtSeconds)
+    : 0;
+  const isPoolClosed = activePool !== null && activePoolSecondsLeft <= 0;
+
+  const handleRestartPool = (poolId: string) => {
+    setPoolCountdowns((prev) => ({ ...prev, [poolId]: 900 }));
+  };
   const isJoinedActivePool = activePool ? Boolean(joinedPoolIds[activePool.poolId]) : false;
   const allPayers =
     isJoinedActivePool && activePool ? [...members, ...activePool.joinedMembers] : members;
@@ -594,7 +617,7 @@ export default function Home() {
   const impactReceipt = calculateImpactReceipt({
     ordersBatched: squadSplit.shares.length,
     rupeesSaved: soloVsSquad.totalSaved,
-    minsSavedPerOrder: selectedAddress.etaSavedMins,
+    minsSavedPerOrder: RIDER_MIN_PER_DELIVERY,
   });
 
   const currentBlend =
@@ -619,7 +642,7 @@ export default function Home() {
         })),
         upiHandle: hostUpiHandle,
         note: `Pool ${activePool?.poolId ?? "squad-only"} at ${selectedAddress.label}`,
-        ...(simulateTimeout ? { simulateTimeout: true } : {}),
+        ...(simulateTimeout ? { simulateTimeout: true, timeoutOrderExists } : {}),
       },
       handleMcpLog
     );
@@ -629,12 +652,48 @@ export default function Home() {
         { addressId, activeOnly: true },
         handleMcpLog
       );
-      const found = ordersRes.response.structuredContent.orders[0];
-      setOrderNotice(
-        found
-          ? `Order request timed out — checked active orders via get_food_orders (found ${found.orderId}) instead of retrying.`
-          : "Order request timed out — checked active orders via get_food_orders instead of retrying."
+      const found = ordersRes.response.structuredContent.orders.find(
+        (o) => o.status === "PENDING_PAYMENT" || o.status === "CONFIRMED"
       );
+      if (found) {
+        const upiIntentUrl = `upi://pay?pa=${encodeURIComponent(hostUpiHandle)}&pn=HostelSquad&am=${found.toPay}&cu=INR&tn=${encodeURIComponent(`Order ${found.orderId}`)}`;
+        setPlacedOrder({
+          orderId: found.orderId,
+          cartId: mcpCart?.cartId ?? "",
+          addressId,
+          paymentMethod: "UPI",
+          status: "PENDING_PAYMENT",
+          paasId: `paas_${found.orderId.replace(/^ord_/, "")}`,
+          transactionId: `TXN${found.orderId.replace(/[^a-zA-Z0-9]/g, "").toUpperCase()}`,
+          upiIntentUrl,
+          upiQrString: upiIntentUrl,
+          pollingIntervalInMs: 5000,
+          maxTimeToPollForInMs: 300000,
+          estimatedDelivery: selectedRestaurant.sla.slaString,
+          billDetails: mcpCart?.billDetails ?? {
+            itemTotal: squadSplit.itemTotal,
+            deliveryFee: squadSplit.deliveryFee,
+            platformFee: squadSplit.platformFee,
+            taxes: 0,
+            couponDiscount: squadSplit.couponDiscount,
+            toPay: found.toPay,
+          },
+        });
+        setMcpCart(null);
+        setOrderNotice(
+          "Network timed out. We checked your active orders and found your order, so it was not placed twice."
+        );
+        const payRes = await check_payment_status({ orderId: found.orderId }, handleMcpLog);
+        if (payRes.response.success) {
+          setPaymentData(payRes.response.structuredContent);
+        }
+        const trackRes = await track_food_order({ orderId: found.orderId }, handleMcpLog);
+        if (trackRes.response.success) {
+          setTrackingData(trackRes.response.structuredContent);
+        }
+      } else {
+        setOrderNotice("Order not found. Safe to try again");
+      }
       setIsLoadingMcp(false);
       return;
     }
@@ -681,6 +740,19 @@ export default function Home() {
     }
   };
 
+  useEffect(() => {
+    if (!placedOrder) return;
+    const timer = setInterval(() => {
+      void track_food_order({ orderId: placedOrder.orderId }, handleMcpLog).then((trackRes) => {
+        if (trackRes.response.success) {
+          setTrackingData(trackRes.response.structuredContent);
+        }
+      });
+    }, POLL_MS);
+    return () => clearInterval(timer);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [placedOrder?.orderId]);
+
   const handleRefreshTracking = async () => {
     if (!placedOrder) return;
     setIsLoadingMcp(true);
@@ -720,13 +792,15 @@ export default function Home() {
       ? "Select a restaurant above to continue to Step 2."
       : currentStep === 2 && sharedCart.length === 0
         ? "Add at least 1 dish to continue to Wing-Pool."
-        : null;
+        : currentStep === 3 && isPoolClosed && isJoinedActivePool && !customPoolStarted
+          ? "Pool closed. Leave the closed pool to order with your squad, or start a new 15-min pool."
+          : null;
   const canGoNext = currentStep < STEPS.length && nextDisabledReason === null;
 
   const progressPercent = (currentStep / STEPS.length) * 100;
   const activeStepMeta = STEPS[currentStep - 1];
   const whatsappShareUrl = `https://wa.me/?text=${encodeURIComponent(
-    `Hostel Squad Impact Receipt: ${impactReceipt.ordersBatched} orders -> 1 delivery, ₹${impactReceipt.rupeesSaved} saved, ${impactReceipt.riderMinutesSaved} rider-mins saved at ${selectedAddress.label}!`
+    `Hostel Squad Impact Receipt: ${impactReceipt.ordersBatched} ${impactReceipt.ordersBatched === 1 ? "order" : "orders"} -> 1 delivery, ₹${impactReceipt.rupeesSaved} saved per person, ~${impactReceipt.riderMinutesSaved} rider-mins saved (assumed ${RIDER_MIN_PER_DELIVERY} min per delivery) at ${selectedAddress.label}!`
   )}`;
 
   return (
@@ -774,7 +848,7 @@ export default function Home() {
             </span>
             {itemTotal > 0 && (
               <span className={midnightMode ? "text-emerald-400 font-bold" : "text-emerald-700 font-bold"}>
-                You save ₹{soloVsSquad.totalSaved} each
+                You save ₹{soloVsSquad.totalSaved} per person
               </span>
             )}
           </div>
@@ -938,10 +1012,13 @@ export default function Home() {
                 <Step3WingPool
                   selectedRestaurantId={selectedRestaurant.id}
                   selectedRestaurantName={selectedRestaurant.name}
+                  currentWing={wing}
                   selectedPoolId={activePool?.poolId ?? ""}
-                  poolCountdowns={poolCountdowns}
+                  secondsLeft={activePoolSecondsLeft}
+                  isPoolClosed={isPoolClosed}
                   joinedPoolIds={joinedPoolIds}
                   onTogglePool={(poolId) => void handleTogglePool(poolId)}
+                  onRestartPool={handleRestartPool}
                   customPoolStarted={customPoolStarted}
                   onStartCustomPool={() => setCustomPoolStarted(true)}
                   poolMemberCount={realPayerCount}
@@ -953,7 +1030,13 @@ export default function Home() {
               {currentStep === 4 && (
                 <Step4CheckoutTracking
                   placedOrder={placedOrder}
+                  itemTotal={squadSplit.itemTotal}
+                  totalFees={squadSplit.totalFees}
+                  couponDiscount={squadSplit.couponDiscount}
                   squadTotalOrder={squadTotalOrder}
+                  coupons={coupons}
+                  appliedCouponCode={appliedCouponCode}
+                  onApplyCoupon={handleApplyCoupon}
                   dropZoneLabel={selectedAddress.label}
                   splitMode={splitMode}
                   onChangeSplitMode={setSplitMode}
@@ -962,6 +1045,8 @@ export default function Home() {
                   onToggleConfirmedByHost={setConfirmedByHost}
                   hostUpiHandle={hostUpiHandle}
                   onChangeHostUpiHandle={setHostUpiHandle}
+                  timeoutOrderExists={timeoutOrderExists}
+                  onChangeTimeoutOrderExists={setTimeoutOrderExists}
                   orderNotice={orderNotice}
                   canPlaceOrder={sharedCart.length > 0 && mcpCart !== null}
                   isLoadingMcp={isLoadingMcp}

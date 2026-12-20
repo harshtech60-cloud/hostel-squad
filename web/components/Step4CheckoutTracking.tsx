@@ -5,6 +5,7 @@ import { Step4LiveTracker } from "@/components/Step4LiveTracker";
 import type {
   CheckPaymentStatusData,
   DuesEntry,
+  FoodCoupon,
   GateRunnerAssignment,
   ImpactReceipt,
   PlaceFoodOrderData,
@@ -19,7 +20,13 @@ interface MemberShareItem {
 
 interface Step4CheckoutTrackingProps {
   placedOrder: PlaceFoodOrderData | null;
+  itemTotal: number;
+  totalFees: number;
+  couponDiscount: number;
   squadTotalOrder: number;
+  coupons: FoodCoupon[];
+  appliedCouponCode: string | null;
+  onApplyCoupon: (code: string) => void;
   dropZoneLabel: string;
   splitMode: "equal" | "itemized";
   onChangeSplitMode: (mode: "equal" | "itemized") => void;
@@ -28,6 +35,8 @@ interface Step4CheckoutTrackingProps {
   onToggleConfirmedByHost: (checked: boolean) => void;
   hostUpiHandle: string;
   onChangeHostUpiHandle: (upiHandle: string) => void;
+  timeoutOrderExists: boolean;
+  onChangeTimeoutOrderExists: (exists: boolean) => void;
   orderNotice: string | null;
   canPlaceOrder: boolean;
   isLoadingMcp: boolean;
@@ -50,7 +59,13 @@ interface Step4CheckoutTrackingProps {
 
 export function Step4CheckoutTracking({
   placedOrder,
+  itemTotal,
+  totalFees,
+  couponDiscount,
   squadTotalOrder,
+  coupons,
+  appliedCouponCode,
+  onApplyCoupon,
   dropZoneLabel,
   splitMode,
   onChangeSplitMode,
@@ -59,6 +74,8 @@ export function Step4CheckoutTracking({
   onToggleConfirmedByHost,
   hostUpiHandle,
   onChangeHostUpiHandle,
+  timeoutOrderExists,
+  onChangeTimeoutOrderExists,
   orderNotice,
   canPlaceOrder,
   isLoadingMcp,
@@ -116,6 +133,57 @@ export function Step4CheckoutTracking({
             </button>
           </div>
 
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 space-y-1 text-xs">
+            <div className="flex items-center justify-between text-zinc-700">
+              <span>Items</span>
+              <span>₹{itemTotal}</span>
+            </div>
+            <div className="flex items-center justify-between text-zinc-700">
+              <span>Delivery + Platform</span>
+              <span>₹{totalFees}</span>
+            </div>
+            {couponDiscount > 0 && (
+              <div className="flex items-center justify-between font-bold text-emerald-700">
+                <span>Coupon</span>
+                <span>-₹{couponDiscount}</span>
+              </div>
+            )}
+            <div className="flex items-center justify-between font-extrabold text-zinc-900 border-t border-zinc-200 pt-1">
+              <span>Order Total</span>
+              <span>₹{squadTotalOrder}</span>
+            </div>
+          </div>
+
+          {coupons.length > 0 && (
+            <div className="flex flex-wrap gap-2">
+              {coupons.map((coupon) => {
+                const isApplied = appliedCouponCode === coupon.code;
+                return (
+                  <button
+                    key={coupon.code}
+                    type="button"
+                    disabled={!coupon.eligible || isApplied || isLoadingMcp}
+                    onClick={() => onApplyCoupon(coupon.code)}
+                    className={`min-h-[44px] rounded-lg border px-3 py-1 text-xs font-bold transition-colors ${
+                      isApplied
+                        ? "bg-emerald-700 border-emerald-700 text-white"
+                        : coupon.eligible
+                          ? "bg-emerald-100 border-emerald-300 text-emerald-900 hover:bg-emerald-200 cursor-pointer"
+                          : "bg-zinc-100 border-zinc-200 text-zinc-600 opacity-75 cursor-not-allowed"
+                    }`}
+                  >
+                    {coupon.code}:{" "}
+                    {isApplied
+                      ? `Applied (-₹${coupon.discountAmount})`
+                      : coupon.eligible
+                        ? `Apply (-₹${coupon.discountAmount})`
+                        : `Min ₹${coupon.minOrderValue}`}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+
           <div className="space-y-2">
             {memberShares.map(({ member, amount }) => (
               <div
@@ -171,6 +239,36 @@ export function Step4CheckoutTracking({
             </p>
           )}
 
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 space-y-2">
+            <span className="block text-xs font-semibold text-zinc-700">
+              Timeout Demo Mode
+            </span>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                type="button"
+                onClick={() => onChangeTimeoutOrderExists(true)}
+                className={`min-h-[44px] rounded-lg px-2 text-xs font-bold border cursor-pointer transition-colors ${
+                  timeoutOrderExists
+                    ? "bg-zinc-900 text-white border-zinc-900"
+                    : "bg-white text-zinc-700 border-zinc-200"
+                }`}
+              >
+                timeout, order exists
+              </button>
+              <button
+                type="button"
+                onClick={() => onChangeTimeoutOrderExists(false)}
+                className={`min-h-[44px] rounded-lg px-2 text-xs font-bold border cursor-pointer transition-colors ${
+                  !timeoutOrderExists
+                    ? "bg-zinc-900 text-white border-zinc-900"
+                    : "bg-white text-zinc-700 border-zinc-200"
+                }`}
+              >
+                timeout, order missing
+              </button>
+            </div>
+          </div>
+
           <div className="flex flex-col sm:flex-row gap-2">
             <button
               type="button"
@@ -191,7 +289,16 @@ export function Step4CheckoutTracking({
           </div>
         </section>
       ) : (
-        <Step4LiveTracker
+        <div className="space-y-3">
+          {orderNotice && (
+            <p
+              role="status"
+              className="text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-300 rounded-xl px-3.5 py-2.5"
+            >
+              {orderNotice}
+            </p>
+          )}
+          <Step4LiveTracker
           placedOrder={placedOrder}
           paymentData={paymentData}
           onMarkMemberPaid={onMarkMemberPaid}
@@ -207,6 +314,7 @@ export function Step4CheckoutTracking({
           onSimulateMissedSettle={onSimulateMissedSettle}
           onSettleDue={onSettleDue}
         />
+        </div>
       )}
     </div>
   );
