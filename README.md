@@ -6,9 +6,9 @@
 
 ## How to Run
 
-### Live Prototype (Netlify)
-- **Student App:** [https://hostel-squad-campus.netlify.app](https://hostel-squad-campus.netlify.app)
-- **Demo Mode (`?demo=1`):** [https://hostel-squad-campus.netlify.app/?demo=1](https://hostel-squad-campus.netlify.app/?demo=1)
+### Live Prototype (Railway)
+- **Student App:** [https://web-production-5b806806.up.railway.app](https://web-production-5b806806.up.railway.app)
+- **Demo Mode (`?demo=1`):** [https://web-production-5b806806.up.railway.app/?demo=1](https://web-production-5b806806.up.railway.app/?demo=1)
 
 ### Run Locally
 ```bash
