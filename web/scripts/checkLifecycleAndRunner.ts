@@ -1,4 +1,16 @@
 import assert from "node:assert/strict";
+import {
+  confirmReassignmentState,
+  confirmVolunteerRunner,
+  createInitialGateRunnerUiState,
+  getReplacementCandidates,
+  markRunnerUnavailableState,
+  openVolunteerSelection,
+  selectReplacementCandidate,
+  selectVolunteerCandidate,
+  setReplacementAcceptance,
+  setVolunteerAcceptance,
+} from "../lib/gateRunnerState";
 import { computeSplit } from "../lib/splitMath";
 import { assignGateRunner, getPoolLifecycleState } from "../lib/swiggyMcpMock";
 
@@ -119,27 +131,39 @@ assert.equal(
 );
 console.log("PASS 3) zero-item member in itemized vs equal mode");
 
-// 4. Changed replacement selection resets acceptance & rotates to new runner
+// 4. Shared Gate Runner state logic: volunteer choice + replacement acceptance reset
 const squad3 = [
   { id: "m1", firstName: "Aarav", wing: "H4-B" },
   { id: "m2", firstName: "Priya", wing: "H4-B" },
   { id: "m3", firstName: "Rohan", wing: "H4-B" },
 ];
-let pendingRepId = "m2";
-let reassignAccepted = true;
-// Changing replacement selection must reset acceptance
-const selectReplacement = (nextId: string) => {
-  if (nextId !== pendingRepId) {
-    pendingRepId = nextId;
-    reassignAccepted = false;
-  }
-};
-selectReplacement("m3");
-assert.equal(pendingRepId, "m3");
-assert.equal(reassignAccepted, false);
-reassignAccepted = true;
-const newIdx = squad3.findIndex((p) => p.id === pendingRepId);
-const reassignedRunner = assignGateRunner(squad3, newIdx);
-assert.equal(reassignedRunner.collectorId, "m3");
-assert.equal(reassignedRunner.collectorFirstName, "Rohan");
-console.log("PASS 4) changed replacement selection resets acceptance");
+let ui = createInitialGateRunnerUiState("m1", squad3);
+assert.equal(ui.mode, "self_collect");
+
+// Choose volunteer m2, accept, change to m3 (must reset acceptance), then accept & confirm
+ui = openVolunteerSelection(ui, "m1", squad3);
+ui = selectVolunteerCandidate(ui, "m2");
+ui = setVolunteerAcceptance(ui, true);
+assert.equal(ui.volunteerAccepted, true);
+ui = selectVolunteerCandidate(ui, "m3");
+assert.equal(ui.volunteerAccepted, false);
+assert.equal(confirmVolunteerRunner(ui).assignedMemberId, null);
+ui = setVolunteerAcceptance(ui, true);
+const volunteerConfirm = confirmVolunteerRunner(ui);
+ui = volunteerConfirm.nextState;
+assert.equal(ui.mode, "volunteer");
+assert.equal(volunteerConfirm.assignedMemberId, "m3");
+
+// Mark m3 unavailable, accept m1, then switch selection to m2 (must reset reassignAccepted)
+ui = markRunnerUnavailableState(ui, "m3", squad3);
+const candidates = getReplacementCandidates(squad3, ui.unavailableRunnerId, "m3");
+assert.equal(candidates.some((c) => c.id === "m3"), false);
+ui = setReplacementAcceptance(ui, true);
+assert.equal(ui.reassignAccepted, true);
+ui = selectReplacementCandidate(ui, "m2");
+assert.equal(ui.reassignAccepted, false);
+assert.equal(confirmReassignmentState(ui).reassignedMemberId, null);
+ui = setReplacementAcceptance(ui, true);
+const reassignConfirm = confirmReassignmentState(ui);
+assert.equal(reassignConfirm.reassignedMemberId, "m2");
+console.log("PASS 4) shared Gate Runner selection & replacement acceptance reset");

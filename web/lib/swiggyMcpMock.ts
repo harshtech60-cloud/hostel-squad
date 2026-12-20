@@ -84,6 +84,7 @@ export interface VerifiedAddress {
   pickupHours: string;
   pickupInstructions: string;
   etaSavedMins: number;
+  timezone: string;
 }
 
 // ---------------------------------------------------------------------------
@@ -372,6 +373,7 @@ export const VERIFIED_GATE_ADDRESSES: readonly VerifiedAddress[] = [
     pickupHours: "07:00 AM – 02:00 AM",
     pickupInstructions: "Riders drop at Security Barrier #1 only (no campus block entry).",
     etaSavedMins: 8,
+    timezone: "Asia/Kolkata",
   },
   {
     addressId: "addr_hostel_wing_b",
@@ -384,6 +386,7 @@ export const VERIFIED_GATE_ADDRESSES: readonly VerifiedAddress[] = [
     pickupHours: "07:00 AM – 02:00 AM",
     pickupInstructions: "Meet rider at H4 outer perimeter gate; student ID required after 10 PM.",
     etaSavedMins: 5,
+    timezone: "Asia/Kolkata",
   },
   {
     addressId: "addr_pg_caretaker",
@@ -396,6 +399,7 @@ export const VERIFIED_GATE_ADDRESSES: readonly VerifiedAddress[] = [
     pickupHours: "08:00 AM – 11:30 PM",
     pickupInstructions: "Leave labelled packets at Caretaker Desk; no floor access for riders.",
     etaSavedMins: 7,
+    timezone: "Asia/Kolkata",
   },
   {
     addressId: "addr_flat_cluster",
@@ -408,6 +412,7 @@ export const VERIFIED_GATE_ADDRESSES: readonly VerifiedAddress[] = [
     pickupHours: "08:00 AM – 11:30 PM",
     pickupInstructions: "Handover at Block C guard kiosk; riders stay outside main gate.",
     etaSavedMins: 6,
+    timezone: "Asia/Kolkata",
   },
 ] as const;
 
@@ -822,17 +827,91 @@ export function isSlotWithinPickupHours(
   return slot.startMins >= openMins && slot.endMins <= closeMins;
 }
 
+export interface NextAvailablePickupSlot {
+  id: PickupWindow;
+  label: string;
+  displayLabel: string;
+  isNextDay: boolean;
+  dateLabel: string | null;
+}
+
+export function getCampusLocalTimeParts(
+  timeZone: string,
+  date: Date = new Date()
+): { minutes: number; dateIso: string } {
+  const parts = new Intl.DateTimeFormat("en-CA", {
+    timeZone,
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+    hour12: false,
+  }).formatToParts(date);
+
+  const get = (type: Intl.DateTimeFormatPartTypes) =>
+    parts.find((p) => p.type === type)?.value ?? "";
+  const year = get("year");
+  const month = get("month");
+  const day = get("day");
+  const rawHour = Number(get("hour"));
+  const hour = rawHour === 24 ? 0 : rawHour;
+  const minute = Number(get("minute"));
+  return {
+    minutes: hour * 60 + minute,
+    dateIso: `${year}-${month}-${day}`,
+  };
+}
+
+function formatNextDayDateLabel(dateIso?: string): string | null {
+  if (!dateIso) return null;
+  const match = dateIso.match(/^(\d{4})-(\d{2})-(\d{2})$/);
+  if (!match) return null;
+  const utcDate = new Date(Date.UTC(Number(match[1]), Number(match[2]) - 1, Number(match[3]) + 1));
+  return new Intl.DateTimeFormat("en-US", {
+    month: "short",
+    day: "numeric",
+    timeZone: "UTC",
+  }).format(utcDate);
+}
+
 export function getNextAvailablePickupWindow(
   pickupHours: string,
   nowMinutes?: number,
-  excludeWindowId?: PickupWindow
-): (typeof PICKUP_WINDOWS)[number] | null {
+  excludeWindowId?: PickupWindow,
+  campusDateIso?: string
+): NextAvailablePickupSlot | null {
+  // 1. Check upcoming slots today (never suggest a past scheduled slot)
   for (const win of PICKUP_WINDOWS) {
     if (win.id === excludeWindowId) continue;
-    if (isSlotWithinPickupHours(win.id, pickupHours, nowMinutes)) {
-      return win;
+    if (!isSlotWithinPickupHours(win.id, pickupHours, nowMinutes)) continue;
+    if (win.id !== "now" && nowMinutes !== undefined && win.startMins <= nowMinutes) {
+      continue;
     }
+    return {
+      id: win.id,
+      label: win.label,
+      displayLabel: win.label,
+      isNextDay: false,
+      dateLabel: null,
+    };
   }
+
+  // 2. If no upcoming slot remains today, offer the earliest valid scheduled slot tomorrow with its date
+  const nextDateLabel = formatNextDayDateLabel(campusDateIso);
+  for (const win of PICKUP_WINDOWS) {
+    if (win.id === "now") continue;
+    if (!isSlotWithinPickupHours(win.id, pickupHours)) continue;
+    const suffix = nextDateLabel ? `Tomorrow, ${nextDateLabel}` : "Tomorrow";
+    return {
+      id: win.id,
+      label: win.label,
+      displayLabel: `${win.label} (${suffix})`,
+      isNextDay: true,
+      dateLabel: nextDateLabel,
+    };
+  }
+
   return null;
 }
 

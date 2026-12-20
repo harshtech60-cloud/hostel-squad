@@ -50,6 +50,7 @@ interface Step1SquadSetupProps {
   selectedAddress: VerifiedAddress;
   campusPickupHours: string;
   currentMinutes?: number;
+  campusDateIso?: string;
   onChangeCampusPickupHours: (campusName: string, hours: string) => void;
   pickupWindow: PickupWindow;
   onSelectPickupWindow: (window: PickupWindow) => void;
@@ -84,6 +85,7 @@ export function Step1SquadSetup({
   selectedAddress,
   campusPickupHours,
   currentMinutes,
+  campusDateIso,
   onChangeCampusPickupHours,
   pickupWindow,
   onSelectPickupWindow,
@@ -115,7 +117,8 @@ export function Step1SquadSetup({
   const nextAvailableSlot = getNextAvailablePickupWindow(
     campusPickupHours,
     currentMinutes,
-    pickupWindow
+    pickupWindow,
+    campusDateIso
   );
 
   return (
@@ -257,7 +260,7 @@ export function Step1SquadSetup({
                   onClick={() => onSelectPickupWindow(nextAvailableSlot.id)}
                   className="min-h-[36px] rounded-lg bg-[#C2410C] px-3 font-bold text-white hover:bg-[#9A3412] cursor-pointer"
                 >
-                  Switch to {nextAvailableSlot.label}
+                  Switch to {nextAvailableSlot.displayLabel}
                 </button>
               )}
             </div>

@@ -4,6 +4,21 @@ import { useState } from "react";
 import { ConfettiBurst } from "@/components/ConfettiBurst";
 import { useCountUp } from "@/components/useCountUp";
 import {
+  confirmReassignmentState,
+  confirmVolunteerRunner,
+  createInitialGateRunnerUiState,
+  getReplacementCandidates,
+  markRunnerUnavailableState,
+  openVolunteerSelection,
+  selectReplacementCandidate,
+  selectVolunteerCandidate,
+  setReplacementAcceptance,
+  setVolunteerAcceptance,
+  switchToSelfCollect,
+  toggleReassignSelection,
+  type GateRunnerUiState,
+} from "@/lib/gateRunnerState";
+import {
   RIDER_MIN_PER_DELIVERY,
   formatPaymentStatus,
   type CheckPaymentStatusData,
@@ -115,20 +130,16 @@ export function Step4LiveTracker({
   onSettleDue,
 }: Step4LiveTrackerProps) {
   const [replayCount, setReplayCount] = useState<number>(0);
-  const [reassignOpen, setReassignOpen] = useState<boolean>(false);
-  const [unavailableRunnerId, setUnavailableRunnerId] = useState<string | null>(null);
-  const [reassignedNotice, setReassignedNotice] = useState<string | null>(null);
-  const [pendingRepId, setPendingRepId] = useState<string>(
-    availableRepresentatives[0]?.id ?? ""
+  const [runnerUi, setRunnerUi] = useState<GateRunnerUiState>(() =>
+    createInitialGateRunnerUiState(
+      gateRunner.collectorId ?? "",
+      availableRepresentatives,
+      gateRunnerMode
+    )
   );
+  const [reassignedNotice, setReassignedNotice] = useState<string | null>(null);
   const [repUnavailableNotice, setRepUnavailableNotice] = useState<boolean>(false);
   const [simulatedFailedPayment, setSimulatedFailedPayment] = useState<boolean>(false);
-  const [volunteerAcceptOpen, setVolunteerAcceptOpen] = useState<boolean>(false);
-  const [volunteerAccepted, setVolunteerAccepted] = useState<boolean>(false);
-  const [pendingVolunteerId, setPendingVolunteerId] = useState<string>(
-    gateRunner.collectorId || availableRepresentatives[0]?.id || ""
-  );
-  const [reassignAccepted, setReassignAccepted] = useState<boolean>(false);
   const animatedSaved = useCountUp(impactReceipt.rupeesSaved, 600);
 
   const trackerStage = trackingData ? STAGE_TO_INDEX[trackingData.stage] : 0;
@@ -140,8 +151,10 @@ export function Step4LiveTracker({
       trackingData?.stage === "READY_FOR_PICKUP");
   const isCooldownActive = trackCooldownSecs > 0;
   const displayEta = (trackingData?.etaMinutes ?? 16) + gateDelayMins;
-  const replacementCandidates = availableRepresentatives.filter(
-    (rep) => rep.id !== unavailableRunnerId && rep.id !== gateRunner.collectorId
+  const replacementCandidates = getReplacementCandidates(
+    availableRepresentatives,
+    runnerUi.unavailableRunnerId,
+    gateRunner.collectorId
   );
 
   const handleReplayTracker = () => {
@@ -486,11 +499,13 @@ export function Step4LiveTracker({
                 type="button"
                 onClick={() => {
                   if (gateRunnerMode === "volunteer") return;
-                  setPendingVolunteerId(
-                    gateRunner.collectorId || availableRepresentatives[0]?.id || ""
+                  setRunnerUi((prev) =>
+                    openVolunteerSelection(
+                      { ...prev, mode: gateRunnerMode },
+                      gateRunner.collectorId,
+                      availableRepresentatives
+                    )
                   );
-                  setVolunteerAccepted(false);
-                  setVolunteerAcceptOpen(true);
                   setRepUnavailableNotice(false);
                 }}
                 className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer ${
@@ -503,9 +518,7 @@ export function Step4LiveTracker({
                 type="button"
                 onClick={() => {
                   onChangeGateRunnerMode("self_collect");
-                  setVolunteerAcceptOpen(false);
-                  setVolunteerAccepted(false);
-                  setReassignOpen(false);
+                  setRunnerUi((prev) => switchToSelfCollect(prev));
                   setRepUnavailableNotice(false);
                 }}
                 className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer ${
@@ -516,7 +529,7 @@ export function Step4LiveTracker({
               </button>
             </div>
 
-            {volunteerAcceptOpen && gateRunnerMode === "self_collect" && (
+            {runnerUi.volunteerAcceptOpen && gateRunnerMode === "self_collect" && (
               <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3 space-y-2">
                 <p className="text-xs font-bold text-zinc-900">
                   Choose Gate Runner &amp; Confirm Acceptance
@@ -531,10 +544,10 @@ export function Step4LiveTracker({
                     </label>
                     <select
                       id="volunteer-rep-select"
-                      value={pendingVolunteerId}
+                      value={runnerUi.pendingVolunteerId}
                       onChange={(e) => {
-                        setPendingVolunteerId(e.target.value);
-                        setVolunteerAccepted(false);
+                        const nextId = e.target.value;
+                        setRunnerUi((prev) => selectVolunteerCandidate(prev, nextId));
                       }}
                       className="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-900"
                     >
@@ -549,8 +562,11 @@ export function Step4LiveTracker({
                 <label className="flex items-start gap-2 text-xs text-zinc-800 cursor-pointer">
                   <input
                     type="checkbox"
-                    checked={volunteerAccepted}
-                    onChange={(e) => setVolunteerAccepted(e.target.checked)}
+                    checked={runnerUi.volunteerAccepted}
+                    onChange={(e) => {
+                      const checked = e.target.checked;
+                      setRunnerUi((prev) => setVolunteerAcceptance(prev, checked));
+                    }}
                     className="mt-0.5 h-4 w-4 accent-[#C2410C]"
                   />
                   <span>
@@ -558,7 +574,7 @@ export function Step4LiveTracker({
                     <strong>
                       {(() => {
                         const chosen = availableRepresentatives.find(
-                          (r) => r.id === pendingVolunteerId
+                          (r) => r.id === runnerUi.pendingVolunteerId
                         );
                         return chosen
                           ? `${chosen.firstName} (${chosen.wing})`
@@ -571,14 +587,14 @@ export function Step4LiveTracker({
                 <div className="flex flex-wrap gap-2">
                   <button
                     type="button"
-                    disabled={!volunteerAccepted}
+                    disabled={!runnerUi.volunteerAccepted}
                     onClick={() => {
-                      if (pendingVolunteerId && pendingVolunteerId !== gateRunner.collectorId) {
-                        onConfirmReassignRepresentative(pendingVolunteerId);
+                      const { nextState, assignedMemberId } = confirmVolunteerRunner(runnerUi);
+                      setRunnerUi(nextState);
+                      if (assignedMemberId && assignedMemberId !== gateRunner.collectorId) {
+                        onConfirmReassignRepresentative(assignedMemberId);
                       }
                       onChangeGateRunnerMode("volunteer");
-                      setVolunteerAcceptOpen(false);
-                      setVolunteerAccepted(false);
                     }}
                     className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                   >
@@ -586,10 +602,7 @@ export function Step4LiveTracker({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      setVolunteerAcceptOpen(false);
-                      setVolunteerAccepted(false);
-                    }}
+                    onClick={() => setRunnerUi((prev) => switchToSelfCollect(prev))}
                     className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
                   >
                     Stay on Self-Collection
@@ -603,10 +616,7 @@ export function Step4LiveTracker({
                 <button
                   type="button"
                   onClick={() => {
-                    const firstCandidate = replacementCandidates[0]?.id ?? "";
-                    setPendingRepId(firstCandidate);
-                    setReassignAccepted(false);
-                    setReassignOpen((o) => !o);
+                    setRunnerUi((prev) => toggleReassignSelection(prev, replacementCandidates));
                   }}
                   className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
                 >
@@ -615,14 +625,14 @@ export function Step4LiveTracker({
                 <button
                   type="button"
                   onClick={() => {
-                    setUnavailableRunnerId(gateRunner.collectorId ?? null);
-                    const nextCandidates = availableRepresentatives.filter(
-                      (rep) => rep.id !== gateRunner.collectorId
+                    setRunnerUi((prev) =>
+                      markRunnerUnavailableState(
+                        prev,
+                        gateRunner.collectorId,
+                        availableRepresentatives
+                      )
                     );
-                    setPendingRepId(nextCandidates[0]?.id ?? "");
-                    setReassignAccepted(false);
                     setRepUnavailableNotice(true);
-                    setReassignOpen(true);
                     setReassignedNotice(null);
                   }}
                   className="min-h-[44px] rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-950 hover:bg-amber-100 cursor-pointer"
@@ -652,14 +662,14 @@ export function Step4LiveTracker({
               </p>
             )}
 
-            {reassignOpen && (
+            {runnerUi.reassignOpen && (
               <div className="rounded-xl border border-orange-200 bg-orange-50/50 p-3 space-y-2">
                 {replacementCandidates.length === 0 ? (
                   <button
                     type="button"
                     onClick={() => {
                       onChangeGateRunnerMode("self_collect");
-                      setReassignOpen(false);
+                      setRunnerUi((prev) => switchToSelfCollect(prev));
                       setRepUnavailableNotice(false);
                     }}
                     className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
@@ -677,10 +687,10 @@ export function Step4LiveTracker({
                     <div className="flex flex-wrap gap-2">
                       <select
                         id="reassign-rep-select"
-                        value={pendingRepId}
+                        value={runnerUi.pendingRepId}
                         onChange={(e) => {
-                          setPendingRepId(e.target.value);
-                          setReassignAccepted(false);
+                          const nextId = e.target.value;
+                          setRunnerUi((prev) => selectReplacementCandidate(prev, nextId));
                         }}
                         className="min-h-[44px] flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-900"
                       >
@@ -692,15 +702,17 @@ export function Step4LiveTracker({
                       </select>
                       <button
                         type="button"
-                        disabled={!reassignAccepted}
+                        disabled={!runnerUi.reassignAccepted}
                         onClick={() => {
-                          const chosen = replacementCandidates.find((r) => r.id === pendingRepId);
-                          if (!chosen || !reassignAccepted) return;
+                          const { nextState, reassignedMemberId } =
+                            confirmReassignmentState(runnerUi);
+                          const chosen = replacementCandidates.find(
+                            (r) => r.id === reassignedMemberId
+                          );
+                          if (!chosen) return;
+                          setRunnerUi(nextState);
                           onConfirmReassignRepresentative(chosen.id);
-                          setReassignOpen(false);
-                          setReassignAccepted(false);
                           setRepUnavailableNotice(false);
-                          setUnavailableRunnerId(null);
                           setReassignedNotice(
                             `Gate Runner reassigned to ${chosen.firstName} (${chosen.wing}).`
                           );
@@ -713,14 +725,17 @@ export function Step4LiveTracker({
                     <label className="flex items-start gap-2 text-xs text-zinc-800 cursor-pointer pt-1">
                       <input
                         type="checkbox"
-                        checked={reassignAccepted}
-                        onChange={(e) => setReassignAccepted(e.target.checked)}
+                        checked={runnerUi.reassignAccepted}
+                        onChange={(e) => {
+                          const checked = e.target.checked;
+                          setRunnerUi((prev) => setReplacementAcceptance(prev, checked));
+                        }}
                         className="mt-0.5 h-4 w-4 accent-[#C2410C]"
                       />
                       <span>
                         <strong>
-                          {replacementCandidates.find((r) => r.id === pendingRepId)?.firstName ??
-                            "Replacement volunteer"}
+                          {replacementCandidates.find((r) => r.id === runnerUi.pendingRepId)
+                            ?.firstName ?? "Replacement volunteer"}
                         </strong>{" "}
                         accepts Gate Runner responsibility for this handover.
                       </span>

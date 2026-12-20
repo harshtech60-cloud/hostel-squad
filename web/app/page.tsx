@@ -31,6 +31,7 @@ import {
   computeBlendScore,
   fetch_food_coupons,
   findCompatiblePools,
+  getCampusLocalTimeParts,
   getPoolLifecycleState,
   getNextAvailablePickupWindow,
   getWeeklyBudgetStatus,
@@ -177,16 +178,21 @@ export default function Home() {
   const [gateRunnerMode, setGateRunnerMode] = useState<"volunteer" | "self_collect">("self_collect");
   const [gateDelayMins, setGateDelayMins] = useState<number>(0);
   const [currentMinutes, setCurrentMinutes] = useState<number | undefined>(undefined);
+  const [campusDateIso, setCampusDateIso] = useState<string | undefined>(undefined);
+
+  const selectedAddress =
+    VERIFIED_GATE_ADDRESSES.find((a) => a.addressId === addressId) ?? VERIFIED_GATE_ADDRESSES[0];
 
   useEffect(() => {
     const syncClock = () => {
-      const d = new Date();
-      setCurrentMinutes(d.getHours() * 60 + d.getMinutes());
+      const campusNow = getCampusLocalTimeParts(selectedAddress.timezone);
+      setCurrentMinutes(campusNow.minutes);
+      setCampusDateIso(campusNow.dateIso);
     };
     syncClock();
     const timer = setInterval(syncClock, 60000);
     return () => clearInterval(timer);
-  }, []);
+  }, [selectedAddress.timezone]);
 
   // MCP Inspector Logs
   const [mcpLogs, setMcpLogs] = useState<SwiggyMcpLogEntry[]>([]);
@@ -366,9 +372,6 @@ export default function Home() {
   }).toString();
   const inviteUrl = `${origin}/join/${encodeURIComponent(squadCode)}?${inviteQuery}`;
 
-  const selectedAddress =
-    VERIFIED_GATE_ADDRESSES.find((a) => a.addressId === addressId) ??
-    VERIFIED_GATE_ADDRESSES[0];
   const currentCampusPickupHours =
     pickupHoursByCampus[selectedAddress.campusName] ?? selectedAddress.pickupHours;
 
@@ -837,7 +840,7 @@ export default function Home() {
     if (!isSelectedSlotAvailable) {
       setOrderNotice(
         nextAvailableSlot
-          ? `Selected pickup slot is outside campus hours (${currentCampusPickupHours}). Switch to ${nextAvailableSlot.label} before placing the order.`
+          ? `Selected pickup slot is outside campus hours (${currentCampusPickupHours}). Switch to ${nextAvailableSlot.displayLabel} before placing the order.`
           : `Campus gate is closed for all pickup slots (${currentCampusPickupHours}).`
       );
       return;
@@ -1045,13 +1048,14 @@ export default function Home() {
   const nextAvailableSlot = getNextAvailablePickupWindow(
     currentCampusPickupHours,
     currentMinutes,
-    pickupWindow
+    pickupWindow,
+    campusDateIso
   );
 
   const totalCartItems = sharedCart.reduce((sum, entry) => sum + entry.quantity, 0);
   const nextDisabledReason = !isSelectedSlotAvailable
     ? nextAvailableSlot
-      ? `Selected pickup slot is outside campus hours (${currentCampusPickupHours}). Switch to ${nextAvailableSlot.label} to continue.`
+      ? `Selected pickup slot is outside campus hours (${currentCampusPickupHours}). Switch to ${nextAvailableSlot.displayLabel} to continue.`
       : `Campus gate is closed for all pickup slots (${currentCampusPickupHours}).`
     : currentStep === 1 && !restaurantChosen
       ? "Select a restaurant above to continue to Step 2."
@@ -1291,6 +1295,7 @@ export default function Home() {
                   selectedAddress={selectedAddress}
                   campusPickupHours={currentCampusPickupHours}
                   currentMinutes={currentMinutes}
+                  campusDateIso={campusDateIso}
                   onChangeCampusPickupHours={(campusName, hours) =>
                     setPickupHoursByCampus((prev) => ({ ...prev, [campusName]: hours }))
                   }
@@ -1426,7 +1431,7 @@ export default function Home() {
                     isSelectedSlotAvailable
                   }
                   isSelectedSlotAvailable={isSelectedSlotAvailable}
-                  nextAvailableSlotLabel={nextAvailableSlot?.label ?? null}
+                  nextAvailableSlotLabel={nextAvailableSlot?.displayLabel ?? null}
                   onSwitchToNextAvailableSlot={() => {
                     if (nextAvailableSlot) setPickupWindow(nextAvailableSlot.id);
                   }}
@@ -1494,7 +1499,7 @@ export default function Home() {
                       onClick={() => setPickupWindow(nextAvailableSlot.id)}
                       className="min-h-[36px] rounded-lg bg-[#C2410C] px-3 font-bold text-white hover:bg-[#9A3412] cursor-pointer"
                     >
-                      Switch to {nextAvailableSlot.label}
+                      Switch to {nextAvailableSlot.displayLabel}
                     </button>
                   )}
                 </div>

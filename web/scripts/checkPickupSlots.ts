@@ -4,6 +4,7 @@ import {
   OPEN_WING_POOLS,
   doPickupWindowsOverlap,
   findCompatiblePools,
+  getCampusLocalTimeParts,
   getNextAvailablePickupWindow,
   isSlotWithinPickupHours,
 } from "../lib/swiggyMcpMock";
@@ -87,8 +88,27 @@ assert.equal(
 );
 console.log("PASS 4) share recalculation on member leave & coupon change");
 
-// 5. Closed gates & next available pickup slot fallback
-assert.equal(getNextAvailablePickupWindow("01:00 PM – 11:00 PM", 10 * 60, "now")?.id, "lunch_1pm");
-assert.equal(getNextAvailablePickupWindow("08:00 AM – 09:00 AM", 10 * 60, "now"), null);
-assert.equal(getNextAvailablePickupWindow("07:00 AM – 02:00 AM", 1 * 60, "now")?.id, "lunch_1pm");
-console.log("PASS 5) closed gates & next available pickup slot fallback");
+// 5. Closed gates, current time, next-day date & campus timezone
+const todaySlot = getNextAvailablePickupWindow("01:00 PM – 11:00 PM", 10 * 60, "now", "2026-12-20");
+assert.equal(todaySlot?.id, "lunch_1pm");
+assert.equal(todaySlot?.isNextDay, false);
+
+assert.equal(getNextAvailablePickupWindow("08:00 AM – 09:00 AM", 10 * 60, "now", "2026-12-20"), null);
+
+// At 3:00 PM (15:00), 1:00 PM & 1:15 PM have already passed today; must suggest tomorrow with date
+const nextDaySlot = getNextAvailablePickupWindow(
+  "08:00 AM – 06:00 PM",
+  20 * 60,
+  "now",
+  "2026-12-20"
+);
+assert.equal(nextDaySlot?.id, "lunch_1pm");
+assert.equal(nextDaySlot?.isNextDay, true);
+assert.equal(nextDaySlot?.dateLabel, "Dec 21");
+assert.equal(nextDaySlot?.displayLabel, "1:00–1:30 PM (Tomorrow, Dec 21)");
+
+// Campus timezone conversion (UTC 14:50 -> IST 20:20)
+const istParts = getCampusLocalTimeParts("Asia/Kolkata", new Date("2026-12-20T14:50:00Z"));
+assert.equal(istParts.minutes, 20 * 60 + 20);
+assert.equal(istParts.dateIso, "2026-12-20");
+console.log("PASS 5) closed gates, next-day date & campus timezone");
