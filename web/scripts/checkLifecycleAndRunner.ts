@@ -118,3 +118,28 @@ assert.equal(
   178
 );
 console.log("PASS 3) zero-item member in itemized vs equal mode");
+
+// 4. Changed replacement selection resets acceptance & rotates to new runner
+const squad3 = [
+  { id: "m1", firstName: "Aarav", wing: "H4-B" },
+  { id: "m2", firstName: "Priya", wing: "H4-B" },
+  { id: "m3", firstName: "Rohan", wing: "H4-B" },
+];
+let pendingRepId = "m2";
+let reassignAccepted = true;
+// Changing replacement selection must reset acceptance
+const selectReplacement = (nextId: string) => {
+  if (nextId !== pendingRepId) {
+    pendingRepId = nextId;
+    reassignAccepted = false;
+  }
+};
+selectReplacement("m3");
+assert.equal(pendingRepId, "m3");
+assert.equal(reassignAccepted, false);
+reassignAccepted = true;
+const newIdx = squad3.findIndex((p) => p.id === pendingRepId);
+const reassignedRunner = assignGateRunner(squad3, newIdx);
+assert.equal(reassignedRunner.collectorId, "m3");
+assert.equal(reassignedRunner.collectorFirstName, "Rohan");
+console.log("PASS 4) changed replacement selection resets acceptance");

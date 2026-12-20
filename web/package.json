@@ -7,7 +7,7 @@
     "build": "next build",
     "start": "next start",
     "lint": "eslint",
-    "test": "npx -y tsx scripts/checkSplit.ts && npx -y tsx scripts/checkPickupSlots.ts && npx -y tsx scripts/checkCheckout.ts && npx -y tsx scripts/checkLifecycleAndRunner.ts"
+    "test": "tsx scripts/checkSplit.ts && tsx scripts/checkPickupSlots.ts && tsx scripts/checkCheckout.ts && tsx scripts/checkLifecycleAndRunner.ts"
   },
   "dependencies": {
     "next": "16.5.3",
@@ -24,6 +24,7 @@
     "eslint": "^10",
     "eslint-config-next": "16.5.3",
     "tailwindcss": "4.3.3",
+    "tsx": "^4.23.16",
     "typescript": "^5"
   }
 }

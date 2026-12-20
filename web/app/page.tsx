@@ -32,10 +32,12 @@ import {
   fetch_food_coupons,
   findCompatiblePools,
   getPoolLifecycleState,
+  getNextAvailablePickupWindow,
   getWeeklyBudgetStatus,
   get_addresses,
   get_food_cart,
   get_food_orders,
+  isSlotWithinPickupHours,
   place_food_order,
   resetMockOrderStage,
   search_menu,
@@ -426,6 +428,7 @@ export default function Home() {
   };
 
   const handleSelectRestaurant = async (restaurant: SwiggyRestaurant) => {
+    if (!isSelectedSlotAvailable) return;
     setSelectedRestaurant(restaurant);
     setRestaurantChosen(true);
     const matchingPool = findCompatiblePools(OPEN_WING_POOLS, {
@@ -433,6 +436,8 @@ export default function Home() {
       addressId,
       pickupWindow,
       restaurantId: restaurant.id,
+      campusPickupHours: currentCampusPickupHours,
+      nowMinutes: currentMinutes,
     })[0];
     setSelectedPoolId(matchingPool ? matchingPool.poolId : "");
     setJoinedPoolIds({});
@@ -454,6 +459,7 @@ export default function Home() {
   };
 
   const handleJoinPoolFromHome = async (pool: WingPool) => {
+    if (!isSelectedSlotAvailable) return;
     const restaurant =
       CAMPUS_RESTAURANTS.find((r) => r.id === pool.restaurantId) ?? CAMPUS_RESTAURANTS[0];
     const allPooledIds = new Set(OPEN_WING_POOLS.flatMap((p) => p.joinedMembers.map((jm) => jm.id)));
@@ -828,6 +834,14 @@ export default function Home() {
     rankedRestaurants[0].blend;
 
   const handlePlaceSquadOrder = async (simulateTimeout = false) => {
+    if (!isSelectedSlotAvailable) {
+      setOrderNotice(
+        nextAvailableSlot
+          ? `Selected pickup slot is outside campus hours (${currentCampusPickupHours}). Switch to ${nextAvailableSlot.label} before placing the order.`
+          : `Campus gate is closed for all pickup slots (${currentCampusPickupHours}).`
+      );
+      return;
+    }
     if (isPlacingOrderRef.current || placedOrder !== null) return;
     isPlacingOrderRef.current = true;
     setOrderNotice(null);
@@ -1023,9 +1037,23 @@ export default function Home() {
     setTimeout(() => setCopiedLink(false), 2000);
   };
 
+  const isSelectedSlotAvailable = isSlotWithinPickupHours(
+    pickupWindow,
+    currentCampusPickupHours,
+    currentMinutes
+  );
+  const nextAvailableSlot = getNextAvailablePickupWindow(
+    currentCampusPickupHours,
+    currentMinutes,
+    pickupWindow
+  );
+
   const totalCartItems = sharedCart.reduce((sum, entry) => sum + entry.quantity, 0);
-  const nextDisabledReason =
-    currentStep === 1 && !restaurantChosen
+  const nextDisabledReason = !isSelectedSlotAvailable
+    ? nextAvailableSlot
+      ? `Selected pickup slot is outside campus hours (${currentCampusPickupHours}). Switch to ${nextAvailableSlot.label} to continue.`
+      : `Campus gate is closed for all pickup slots (${currentCampusPickupHours}).`
+    : currentStep === 1 && !restaurantChosen
       ? "Select a restaurant above to continue to Step 2."
       : currentStep === 2 && sharedCart.length === 0
         ? "Add at least 1 dish to continue to Wing-Pool."
@@ -1392,8 +1420,16 @@ export default function Home() {
                   onChangeTimeoutOrderExists={setTimeoutOrderExists}
                   orderNotice={orderNotice}
                   canPlaceOrder={
-                    sharedCart.length > 0 && mcpCart !== null && !restaurantUnavailable
+                    sharedCart.length > 0 &&
+                    mcpCart !== null &&
+                    !restaurantUnavailable &&
+                    isSelectedSlotAvailable
                   }
+                  isSelectedSlotAvailable={isSelectedSlotAvailable}
+                  nextAvailableSlotLabel={nextAvailableSlot?.label ?? null}
+                  onSwitchToNextAvailableSlot={() => {
+                    if (nextAvailableSlot) setPickupWindow(nextAvailableSlot.id);
+                  }}
                   isLoadingMcp={isLoadingMcp}
                   onPlaceSquadOrder={() => void handlePlaceSquadOrder(false)}
                   onSimulateTimeoutOrder={() => void handlePlaceSquadOrder(true)}
@@ -1450,9 +1486,18 @@ export default function Home() {
 
               {/* Step Gating Helper + Back / Next Navigation */}
               {nextDisabledReason && (
-                <p className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2">
-                  {nextDisabledReason}
-                </p>
+                <div className="text-xs font-semibold text-amber-900 bg-amber-50 border border-amber-200 rounded-xl px-3 py-2 flex flex-wrap items-center justify-between gap-2">
+                  <span>{nextDisabledReason}</span>
+                  {!isSelectedSlotAvailable && nextAvailableSlot && (
+                    <button
+                      type="button"
+                      onClick={() => setPickupWindow(nextAvailableSlot.id)}
+                      className="min-h-[36px] rounded-lg bg-[#C2410C] px-3 font-bold text-white hover:bg-[#9A3412] cursor-pointer"
+                    >
+                      Switch to {nextAvailableSlot.label}
+                    </button>
+                  )}
+                </div>
               )}
 
               <div className="sticky bottom-2 z-10 mt-auto pt-2 flex items-center justify-between gap-3 bg-inherit pb-1">

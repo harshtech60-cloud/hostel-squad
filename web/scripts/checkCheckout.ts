@@ -29,6 +29,14 @@ for (const mode of ["itemized", "equal"] as const) {
   assert.equal(totalSum, res.orderTotal);
   assert.equal(deliverySum, 40);
   assert.equal(platformSum, 18);
+  if (mode === "itemized") {
+    for (const s of res.shares) {
+      assert.equal(
+        s.amount,
+        s.itemsTotal + s.deliveryFeeShare + s.platformFeeShare - s.discountShare
+      );
+    }
+  }
 }
 console.log("PASS 1) unequal item prices + odd discount exact-sum rounding");
 

@@ -4,6 +4,7 @@ import {
   OPEN_WING_POOLS,
   doPickupWindowsOverlap,
   findCompatiblePools,
+  getNextAvailablePickupWindow,
   isSlotWithinPickupHours,
 } from "../lib/swiggyMcpMock";
 
@@ -85,3 +86,9 @@ assert.equal(
   228
 );
 console.log("PASS 4) share recalculation on member leave & coupon change");
+
+// 5. Closed gates & next available pickup slot fallback
+assert.equal(getNextAvailablePickupWindow("01:00 PM – 11:00 PM", 10 * 60, "now")?.id, "lunch_1pm");
+assert.equal(getNextAvailablePickupWindow("08:00 AM – 09:00 AM", 10 * 60, "now"), null);
+assert.equal(getNextAvailablePickupWindow("07:00 AM – 02:00 AM", 1 * 60, "now")?.id, "lunch_1pm");
+console.log("PASS 5) closed gates & next available pickup slot fallback");

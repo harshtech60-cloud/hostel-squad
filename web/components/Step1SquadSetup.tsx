@@ -8,6 +8,7 @@ import {
   PICKUP_WINDOWS,
   VERIFIED_GATE_ADDRESSES,
   calculateSoloVsSquad,
+  getNextAvailablePickupWindow,
   isSlotWithinPickupHours,
   type BlendScoreResult,
   type DietPreference,
@@ -106,6 +107,16 @@ export function Step1SquadSetup({
 }: Step1SquadSetupProps) {
   const [prefsOpen, setPrefsOpen] = useState<boolean>(false);
   const [expandedMemberId, setExpandedMemberId] = useState<string | null>(null);
+  const isSelectedSlotAvailable = isSlotWithinPickupHours(
+    pickupWindow,
+    campusPickupHours,
+    currentMinutes
+  );
+  const nextAvailableSlot = getNextAvailablePickupWindow(
+    campusPickupHours,
+    currentMinutes,
+    pickupWindow
+  );
 
   return (
     <div className="flex flex-col gap-3 sm:gap-4">
@@ -230,6 +241,27 @@ export function Step1SquadSetup({
               );
             })}
           </div>
+          {!isSelectedSlotAvailable && (
+            <div
+              role="status"
+              className="rounded-xl border border-amber-300 bg-amber-50 p-2.5 flex flex-wrap items-center justify-between gap-2 text-xs text-amber-950"
+            >
+              <span>
+                {nextAvailableSlot
+                  ? `Selected slot is outside campus hours (${campusPickupHours}).`
+                  : `Campus gate is closed for all slots (${campusPickupHours}).`}
+              </span>
+              {nextAvailableSlot && (
+                <button
+                  type="button"
+                  onClick={() => onSelectPickupWindow(nextAvailableSlot.id)}
+                  className="min-h-[36px] rounded-lg bg-[#C2410C] px-3 font-bold text-white hover:bg-[#9A3412] cursor-pointer"
+                >
+                  Switch to {nextAvailableSlot.label}
+                </button>
+              )}
+            </div>
+          )}
         </div>
 
         {/* Real QR Invite Card */}
@@ -305,25 +337,27 @@ export function Step1SquadSetup({
             <div className="flex flex-wrap gap-2">
               <button
                 type="button"
+                disabled={!isSelectedSlotAvailable}
                 onClick={() =>
                   onStartPoolFromHome(
                     CAMPUS_RESTAURANTS.find((r) => r.id === selectedRestaurantId) ??
                       CAMPUS_RESTAURANTS[0]
                   )
                 }
-                className="min-h-[44px] rounded-xl bg-[#C2410C] px-3.5 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
+                className="min-h-[44px] rounded-xl bg-[#C2410C] px-3.5 text-xs font-bold text-white hover:bg-[#9A3412] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 Start Pool
               </button>
               <button
                 type="button"
+                disabled={!isSelectedSlotAvailable}
                 onClick={() =>
                   onOrderIndependentlyFromHome(
                     CAMPUS_RESTAURANTS.find((r) => r.id === selectedRestaurantId) ??
                       CAMPUS_RESTAURANTS[0]
                   )
                 }
-                className="min-h-[44px] rounded-xl border border-zinc-300 bg-white px-3.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+                className="min-h-[44px] rounded-xl border border-zinc-300 bg-white px-3.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer"
               >
                 Order Independently (Squad Only)
               </button>
@@ -388,7 +422,7 @@ export function Step1SquadSetup({
 
                   <button
                     type="button"
-                    disabled={isClosed}
+                    disabled={isClosed || !isSelectedSlotAvailable}
                     onClick={() => onJoinPoolFromHome(pool)}
                     className={`w-full min-h-[44px] rounded-xl text-xs font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
                       isJoined
@@ -559,8 +593,9 @@ export function Step1SquadSetup({
 
                 <button
                   type="button"
+                  disabled={!isSelectedSlotAvailable}
                   onClick={() => onSelectRestaurant(restaurant)}
-                  className="w-full min-h-[44px] rounded-lg bg-[#C2410C] text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer transition-colors"
+                  className="w-full min-h-[44px] rounded-lg bg-[#C2410C] text-xs font-bold text-white hover:bg-[#9A3412] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
                 >
                   {isChosen ? "Selected ✓ (Open Menu)" : "Select Restaurant"}
                 </button>

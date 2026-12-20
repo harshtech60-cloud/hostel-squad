@@ -125,6 +125,9 @@ export function Step4LiveTracker({
   const [simulatedFailedPayment, setSimulatedFailedPayment] = useState<boolean>(false);
   const [volunteerAcceptOpen, setVolunteerAcceptOpen] = useState<boolean>(false);
   const [volunteerAccepted, setVolunteerAccepted] = useState<boolean>(false);
+  const [pendingVolunteerId, setPendingVolunteerId] = useState<string>(
+    gateRunner.collectorId || availableRepresentatives[0]?.id || ""
+  );
   const [reassignAccepted, setReassignAccepted] = useState<boolean>(false);
   const animatedSaved = useCountUp(impactReceipt.rupeesSaved, 600);
 
@@ -483,6 +486,9 @@ export function Step4LiveTracker({
                 type="button"
                 onClick={() => {
                   if (gateRunnerMode === "volunteer") return;
+                  setPendingVolunteerId(
+                    gateRunner.collectorId || availableRepresentatives[0]?.id || ""
+                  );
                   setVolunteerAccepted(false);
                   setVolunteerAcceptOpen(true);
                   setRepUnavailableNotice(false);
@@ -513,8 +519,33 @@ export function Step4LiveTracker({
             {volunteerAcceptOpen && gateRunnerMode === "self_collect" && (
               <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3 space-y-2">
                 <p className="text-xs font-bold text-zinc-900">
-                  Volunteer Acceptance Required
+                  Choose Gate Runner &amp; Confirm Acceptance
                 </p>
+                {availableRepresentatives.length > 0 && (
+                  <div className="space-y-1">
+                    <label
+                      htmlFor="volunteer-rep-select"
+                      className="block text-xs font-semibold text-zinc-800"
+                    >
+                      Select Volunteer Gate Runner:
+                    </label>
+                    <select
+                      id="volunteer-rep-select"
+                      value={pendingVolunteerId}
+                      onChange={(e) => {
+                        setPendingVolunteerId(e.target.value);
+                        setVolunteerAccepted(false);
+                      }}
+                      className="min-h-[44px] w-full rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-900"
+                    >
+                      {availableRepresentatives.map((rep) => (
+                        <option key={rep.id} value={rep.id}>
+                          {rep.firstName} ({rep.wing})
+                        </option>
+                      ))}
+                    </select>
+                  </div>
+                )}
                 <label className="flex items-start gap-2 text-xs text-zinc-800 cursor-pointer">
                   <input
                     type="checkbox"
@@ -524,8 +555,17 @@ export function Step4LiveTracker({
                   />
                   <span>
                     I accept the Gate Runner role for{" "}
-                    <strong>{gateRunner.collectorFirstName} ({gateRunner.collectorWing})</strong> and
-                    will collect all labelled meals at the gate.
+                    <strong>
+                      {(() => {
+                        const chosen = availableRepresentatives.find(
+                          (r) => r.id === pendingVolunteerId
+                        );
+                        return chosen
+                          ? `${chosen.firstName} (${chosen.wing})`
+                          : `${gateRunner.collectorFirstName} (${gateRunner.collectorWing})`;
+                      })()}
+                    </strong>{" "}
+                    and will collect all labelled meals at the gate (simulated).
                   </span>
                 </label>
                 <div className="flex flex-wrap gap-2">
@@ -533,6 +573,9 @@ export function Step4LiveTracker({
                     type="button"
                     disabled={!volunteerAccepted}
                     onClick={() => {
+                      if (pendingVolunteerId && pendingVolunteerId !== gateRunner.collectorId) {
+                        onConfirmReassignRepresentative(pendingVolunteerId);
+                      }
                       onChangeGateRunnerMode("volunteer");
                       setVolunteerAcceptOpen(false);
                       setVolunteerAccepted(false);
@@ -635,7 +678,10 @@ export function Step4LiveTracker({
                       <select
                         id="reassign-rep-select"
                         value={pendingRepId}
-                        onChange={(e) => setPendingRepId(e.target.value)}
+                        onChange={(e) => {
+                          setPendingRepId(e.target.value);
+                          setReassignAccepted(false);
+                        }}
                         className="min-h-[44px] flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-900"
                       >
                         {replacementCandidates.map((rep) => (
@@ -672,7 +718,11 @@ export function Step4LiveTracker({
                         className="mt-0.5 h-4 w-4 accent-[#C2410C]"
                       />
                       <span>
-                        Replacement volunteer accepts Gate Runner responsibility for this handover.
+                        <strong>
+                          {replacementCandidates.find((r) => r.id === pendingRepId)?.firstName ??
+                            "Replacement volunteer"}
+                        </strong>{" "}
+                        accepts Gate Runner responsibility for this handover.
                       </span>
                     </label>
                   </>

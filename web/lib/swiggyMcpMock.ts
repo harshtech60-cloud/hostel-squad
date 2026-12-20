@@ -822,6 +822,20 @@ export function isSlotWithinPickupHours(
   return slot.startMins >= openMins && slot.endMins <= closeMins;
 }
 
+export function getNextAvailablePickupWindow(
+  pickupHours: string,
+  nowMinutes?: number,
+  excludeWindowId?: PickupWindow
+): (typeof PICKUP_WINDOWS)[number] | null {
+  for (const win of PICKUP_WINDOWS) {
+    if (win.id === excludeWindowId) continue;
+    if (isSlotWithinPickupHours(win.id, pickupHours, nowMinutes)) {
+      return win;
+    }
+  }
+  return null;
+}
+
 export interface WingPool {
   poolId: string;
   restaurantId: string;

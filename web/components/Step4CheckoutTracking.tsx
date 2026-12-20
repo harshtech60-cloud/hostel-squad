@@ -60,6 +60,9 @@ interface Step4CheckoutTrackingProps {
   onChangeTimeoutOrderExists: (exists: boolean) => void;
   orderNotice: string | null;
   canPlaceOrder: boolean;
+  isSelectedSlotAvailable: boolean;
+  nextAvailableSlotLabel: string | null;
+  onSwitchToNextAvailableSlot: () => void;
   isLoadingMcp: boolean;
   onPlaceSquadOrder: () => void;
   onSimulateTimeoutOrder: () => void;
@@ -126,6 +129,9 @@ export function Step4CheckoutTracking({
   onChangeTimeoutOrderExists,
   orderNotice,
   canPlaceOrder,
+  isSelectedSlotAvailable,
+  nextAvailableSlotLabel,
+  onSwitchToNextAvailableSlot,
   isLoadingMcp,
   onPlaceSquadOrder,
   onSimulateTimeoutOrder,
@@ -406,7 +412,29 @@ export function Step4CheckoutTracking({
             </span>
           </label>
 
-          {!canPlaceOrder && (
+          {!isSelectedSlotAvailable && (
+            <div
+              role="status"
+              className="text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-300 rounded-lg px-3 py-2 flex flex-wrap items-center justify-between gap-2"
+            >
+              <span>
+                {nextAvailableSlotLabel
+                  ? `Selected pickup slot is outside campus hours (${campusPickupHours}).`
+                  : `Campus gate is closed for all pickup slots (${campusPickupHours}).`}
+              </span>
+              {nextAvailableSlotLabel && (
+                <button
+                  type="button"
+                  onClick={onSwitchToNextAvailableSlot}
+                  className="min-h-[36px] rounded-lg bg-[#C2410C] px-3 font-bold text-white hover:bg-[#9A3412] cursor-pointer"
+                >
+                  Switch to {nextAvailableSlotLabel}
+                </button>
+              )}
+            </div>
+          )}
+
+          {!canPlaceOrder && isSelectedSlotAvailable && (
             <p className="text-xs text-amber-900 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
               Add at least 1 dish in Step 2 before placing the squad order.
             </p>
@@ -466,7 +494,13 @@ export function Step4CheckoutTracking({
             <button
               type="button"
               onClick={onPlaceSquadOrder}
-              disabled={!confirmedByHost || !canPlaceOrder || isPoolCancelled || isLoadingMcp}
+              disabled={
+                !confirmedByHost ||
+                !canPlaceOrder ||
+                !isSelectedSlotAvailable ||
+                isPoolCancelled ||
+                isLoadingMcp
+              }
               className="flex-1 min-h-[44px] rounded-xl bg-[#C2410C] py-3 px-4 text-sm font-bold text-white hover:bg-[#9A3412] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
               {isLoadingMcp ? "Placing Order..." : "Place Squad Order (Simulated)"}
@@ -484,7 +518,13 @@ export function Step4CheckoutTracking({
               <button
                 type="button"
                 onClick={onSimulateTimeoutOrder}
-                disabled={!confirmedByHost || !canPlaceOrder || isPoolCancelled || isLoadingMcp}
+                disabled={
+                  !confirmedByHost ||
+                  !canPlaceOrder ||
+                  !isSelectedSlotAvailable ||
+                  isPoolCancelled ||
+                  isLoadingMcp
+                }
                 className="min-h-[44px] rounded-xl border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
               >
                 Simulate Timeout
