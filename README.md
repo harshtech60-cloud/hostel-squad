@@ -52,6 +52,13 @@ npm run dev
 - Open `http://localhost:3000` for the clean student experience.
 - Open `http://localhost:3000/?demo=1` (or click **Demo Mode** in the top header) to reveal **Load demo data**, **Swiggy MCP Inspector**, **Ops View**, research evidence chips, and simulation controls.
 
+### Run All Verification Tests
+```bash
+cd web
+npm test
+```
+Runs `checkSplit.ts`, `checkPickupSlots.ts`, `checkCheckout.ts`, and `checkLifecycleAndRunner.ts` covering exact-sum split rounding, pickup slot hours (including ASAP + overnight), checkout freeze/re-review, and Gate Runner / lifecycle transitions.
+
 ---
 
 ## 90-Second Hackathon Walkthrough
@@ -81,7 +88,7 @@ npm run dev
 ## What Is Simulated
 
 - **Swiggy Food MCP Layer (`web/lib/swiggyMcpMock.ts`):** Labeled *"Simulated, mirrors official schema"*. Mirrors 11 Food MCP tools (`search_restaurants`, `search_menu`, `get_addresses`, `get_food_cart`, `update_food_cart`, `fetch_food_coupons`, `apply_food_coupon`, `place_food_order`, `check_payment_status`, `track_food_order`, `get_food_orders`) in-memory with 400–800 ms simulated latency.
-- **Simulated Payments & Tracking:** `upi://pay?...` intent links, payment status transitions (`Pending`, `Paid`, `Failed`, `Expired`), arrival alerts, and gate delay simulations run locally with no real UPI charges or live courier tracking.
+- **Simulated Payments & Tracking:** Payment status transitions (`Pending`, `Paid`, `Failed`, `Expired`), arrival alerts, and gate delay simulations run entirely in-app with no external UPI launching, no real UPI charges, and no live courier tracking.
 - **Same-Browser Tab Sync (`web/lib/squadSync.ts`):** Uses `BroadcastChannel('hostel-squad-sync')` with `localStorage` fallback to sync `/join/[code]` tabs within the same browser.
 - **Campus Features (Proposed Prototype Features):** Approved gate pickup hours, Voluntary Gate Runner / Self-Collection, Pickup Slots, Weekly Budget Guardrail, and Squad Dues Ledger are proposed campus UX extensions.
 

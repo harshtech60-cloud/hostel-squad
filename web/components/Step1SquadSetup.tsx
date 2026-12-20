@@ -48,6 +48,7 @@ interface Step1SquadSetupProps {
   onSelectAddress: (addressId: string) => void;
   selectedAddress: VerifiedAddress;
   campusPickupHours: string;
+  currentMinutes?: number;
   onChangeCampusPickupHours: (campusName: string, hours: string) => void;
   pickupWindow: PickupWindow;
   onSelectPickupWindow: (window: PickupWindow) => void;
@@ -81,6 +82,7 @@ export function Step1SquadSetup({
   onSelectAddress,
   selectedAddress,
   campusPickupHours,
+  currentMinutes,
   onChangeCampusPickupHours,
   pickupWindow,
   onSelectPickupWindow,
@@ -209,7 +211,7 @@ export function Step1SquadSetup({
           </div>
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-white p-1 border border-orange-200">
             {PICKUP_WINDOWS.map((win) => {
-              const withinHours = isSlotWithinPickupHours(win.id, campusPickupHours);
+              const withinHours = isSlotWithinPickupHours(win.id, campusPickupHours, currentMinutes);
               return (
                 <button
                   key={win.id}

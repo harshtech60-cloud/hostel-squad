@@ -131,14 +131,43 @@ export function computeSplit({
   const exactDiscounts = activePayers.map(() => safeDiscount / n);
   const discountShares = distributeByLargestRemainder(exactDiscounts, safeDiscount);
 
-  const exactAmounts = activePayers.map((payer) => {
-    if (mode === "equal") {
-      return orderTotal / n;
+  let finalAmounts: number[];
+  if (mode === "equal") {
+    finalAmounts = distributeByLargestRemainder(
+      activePayers.map(() => orderTotal / n),
+      orderTotal
+    );
+  } else {
+    // Clamp any discount exceeding a payer's gross (items + delivery + platform)
+    // and redistribute excess discount so amount === items + delivery + platform - discount.
+    let excessDiscount = 0;
+    const grossPerPayer = activePayers.map(
+      (payer, idx) =>
+        (itemsByMember.get(payer.id) ?? 0) +
+        deliveryFeeShares[idx] +
+        platformFeeShares[idx]
+    );
+    for (let i = 0; i < n; i += 1) {
+      if (discountShares[i] > grossPerPayer[i]) {
+        excessDiscount += discountShares[i] - grossPerPayer[i];
+        discountShares[i] = grossPerPayer[i];
+      }
     }
-    const memberItemsTotal = itemsByMember.get(payer.id) ?? 0;
-    return memberItemsTotal + (totalFees - safeDiscount) / n;
-  });
-  const finalAmounts = distributeByLargestRemainder(exactAmounts, orderTotal);
+    let safety = 0;
+    while (excessDiscount > 0 && safety < n * 1000) {
+      let progressed = false;
+      for (let i = 0; i < n && excessDiscount > 0; i += 1) {
+        if (discountShares[i] < grossPerPayer[i]) {
+          discountShares[i] += 1;
+          excessDiscount -= 1;
+          progressed = true;
+        }
+      }
+      if (!progressed) break;
+      safety += 1;
+    }
+    finalAmounts = grossPerPayer.map((gross, idx) => gross - discountShares[idx]);
+  }
 
   const shares: SplitShare[] = activePayers.map((payer, idx) => ({
     payer,

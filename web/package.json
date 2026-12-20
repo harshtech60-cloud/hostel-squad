@@ -6,7 +6,8 @@
     "dev": "next dev",
     "build": "next build",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "test": "npx -y tsx scripts/checkSplit.ts && npx -y tsx scripts/checkPickupSlots.ts && npx -y tsx scripts/checkCheckout.ts && npx -y tsx scripts/checkLifecycleAndRunner.ts"
   },
   "dependencies": {
     "next": "16.5.3",

@@ -67,6 +67,14 @@ const cases: TestCase[] = [
     platformFee: 18,
     couponDiscount: 500,
   },
+  {
+    name: "f) 2 payers (₹100 and ₹103), fees ₹40 + ₹18, discount ₹1",
+    payerCount: 2,
+    prices: [100, 103],
+    deliveryFee: 40,
+    platformFee: 18,
+    couponDiscount: 1,
+  },
 ];
 
 for (const tc of cases) {
@@ -91,6 +99,15 @@ for (const tc of cases) {
     );
     for (const s of res.shares) {
       assert.ok(s.amount >= 0, `${tc.name} [${mode}]: negative share ${s.amount}`);
+      if (mode === "itemized") {
+        const expected =
+          s.itemsTotal + s.deliveryFeeShare + s.platformFeeShare - s.discountShare;
+        assert.equal(
+          s.amount,
+          expected,
+          `${tc.name} [itemized]: ${s.amount} !== ${s.itemsTotal} + ${s.deliveryFeeShare} + ${s.platformFeeShare} - ${s.discountShare}`
+        );
+      }
     }
     console.log(
       `PASS ${tc.name} [${mode}] -> orderTotal=₹${res.orderTotal}, shares=[${res.shares

@@ -172,8 +172,19 @@ export default function Home() {
   const [trackCooldownSecs, setTrackCooldownSecs] = useState<number>(0);
   const [duesLedger, setDuesLedger] = useState<DuesEntry[]>([...INITIAL_DUES_LEDGER]);
   const [gateRotation, setGateRotation] = useState<number>(0);
-  const [gateRunnerMode, setGateRunnerMode] = useState<"volunteer" | "self_collect">("volunteer");
+  const [gateRunnerMode, setGateRunnerMode] = useState<"volunteer" | "self_collect">("self_collect");
   const [gateDelayMins, setGateDelayMins] = useState<number>(0);
+  const [currentMinutes, setCurrentMinutes] = useState<number | undefined>(undefined);
+
+  useEffect(() => {
+    const syncClock = () => {
+      const d = new Date();
+      setCurrentMinutes(d.getHours() * 60 + d.getMinutes());
+    };
+    syncClock();
+    const timer = setInterval(syncClock, 60000);
+    return () => clearInterval(timer);
+  }, []);
 
   // MCP Inspector Logs
   const [mcpLogs, setMcpLogs] = useState<SwiggyMcpLogEntry[]>([]);
@@ -727,6 +738,7 @@ export default function Home() {
     addressId,
     pickupWindow,
     campusPickupHours: currentCampusPickupHours,
+    nowMinutes: currentMinutes,
   });
 
   const activePool =
@@ -736,6 +748,7 @@ export default function Home() {
       pickupWindow,
       restaurantId: selectedRestaurant.id,
       campusPickupHours: currentCampusPickupHours,
+      nowMinutes: currentMinutes,
     })[0] ?? null;
 
   const requestedPickupLabel =
@@ -1043,7 +1056,7 @@ export default function Home() {
             : "border-orange-200 bg-white/95 text-zinc-900"
         }`}
       >
-        <div className="w-full max-w-md md:max-w-3xl lg:max-w-6xl 2xl:max-w-[1440px] mx-auto px-3.5 md:px-6 lg:px-8 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
+        <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1440px] 2xl:max-w-[1536px] mx-auto px-3.5 md:px-6 lg:px-8 py-1.5 sm:py-2 flex flex-wrap items-center justify-between gap-2 text-xs">
           <div className="flex items-center gap-2 min-w-0">
             <span
               className={`font-bold uppercase tracking-wider shrink-0 ${
@@ -1080,15 +1093,15 @@ export default function Home() {
       </nav>
 
       <div
-        className={`w-full max-w-md md:max-w-3xl lg:max-w-6xl mx-auto md:px-6 md:py-5 lg:px-8 lg:py-5 ${
+        className={`w-full max-w-md md:max-w-3xl lg:max-w-[1440px] 2xl:max-w-[1536px] mx-auto md:px-6 md:py-5 lg:px-8 lg:py-5 ${
           isDemoMode
-            ? "2xl:max-w-[1560px] lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start"
-            : "2xl:max-w-[1440px]"
+            ? "lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start"
+            : ""
         }`}
       >
         {/* Main Column */}
         <div
-          className={`${isDemoMode ? "lg:col-span-8" : ""} min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
+          className={`${isDemoMode ? "lg:col-span-8 xl:col-span-9" : ""} min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
             midnightMode
               ? "bg-zinc-900 text-zinc-100 border border-zinc-800"
               : "bg-white text-zinc-900"
@@ -1249,6 +1262,7 @@ export default function Home() {
                   }}
                   selectedAddress={selectedAddress}
                   campusPickupHours={currentCampusPickupHours}
+                  currentMinutes={currentMinutes}
                   onChangeCampusPickupHours={(campusName, hours) =>
                     setPickupHoursByCampus((prev) => ({ ...prev, [campusName]: hours }))
                   }
@@ -1473,7 +1487,7 @@ export default function Home() {
 
         {/* Desktop Side Panel (lg+, Demo Mode only) */}
         {isDemoMode && (
-          <aside className="hidden lg:block lg:col-span-4 min-w-0">
+          <aside className="hidden lg:block lg:col-span-4 xl:col-span-3 min-w-0">
             <div className="lg:sticky lg:top-16">
               <DesktopMcpInspectorPanel logs={mcpLogs} onClear={() => setMcpLogs([])} />
             </div>

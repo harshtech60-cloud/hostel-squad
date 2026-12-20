@@ -14,10 +14,15 @@ assert.equal(doPickupWindowsOverlap("now", "lunch_1pm"), false);
 assert.equal(doPickupWindowsOverlap("lunch_1pm", "night_1030pm"), false);
 console.log("PASS 1) doPickupWindowsOverlap");
 
-// 2. Respecting configured campus pickup hours
+// 2. Respecting configured campus pickup hours (including ASAP + overnight)
 assert.equal(isSlotWithinPickupHours("night_1030pm", "08:00 AM – 11:30 PM"), true);
 assert.equal(isSlotWithinPickupHours("night_1030pm", "08:00 AM – 10:00 PM"), false);
 assert.equal(isSlotWithinPickupHours("night_1030pm", "07:00 AM – 02:00 AM"), true);
+// ASAP ("now") checks against campus-local time (nowMinutes)
+assert.equal(isSlotWithinPickupHours("now", "08:00 AM – 10:00 PM", 13 * 60), true);
+assert.equal(isSlotWithinPickupHours("now", "08:00 AM – 10:00 PM", 23 * 60), false);
+assert.equal(isSlotWithinPickupHours("now", "07:00 AM – 02:00 AM", 1 * 60 + 30), true);
+assert.equal(isSlotWithinPickupHours("now", "07:00 AM – 02:00 AM", 4 * 60), false);
 console.log("PASS 2) isSlotWithinPickupHours");
 
 // 3. findCompatiblePools matches overlapping windows and respects campus hours

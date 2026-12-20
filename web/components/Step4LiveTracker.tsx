@@ -123,6 +123,9 @@ export function Step4LiveTracker({
   );
   const [repUnavailableNotice, setRepUnavailableNotice] = useState<boolean>(false);
   const [simulatedFailedPayment, setSimulatedFailedPayment] = useState<boolean>(false);
+  const [volunteerAcceptOpen, setVolunteerAcceptOpen] = useState<boolean>(false);
+  const [volunteerAccepted, setVolunteerAccepted] = useState<boolean>(false);
+  const [reassignAccepted, setReassignAccepted] = useState<boolean>(false);
   const animatedSaved = useCountUp(impactReceipt.rupeesSaved, 600);
 
   const trackerStage = trackingData ? STAGE_TO_INDEX[trackingData.stage] : 0;
@@ -283,23 +286,20 @@ export function Step4LiveTracker({
         )}
       </section>
 
-      {/* UPI Payment Status */}
+      {/* Simulated Payment Status */}
       <section className="rounded-2xl border border-orange-200 bg-white text-zinc-900 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
-            <span className="text-xs font-bold uppercase text-[#9A3412]">UPI Split Status</span>
+            <span className="text-xs font-bold uppercase text-[#9A3412]">
+              Simulated UPI Split Status
+            </span>
             <h3 className="text-sm font-extrabold text-zinc-900">
-              {formatPaymentStatus(paymentData?.overallStatus ?? placedOrder.status)}
+              {formatPaymentStatus(paymentData?.overallStatus ?? placedOrder.status)} (Simulated)
             </h3>
           </div>
-          {placedOrder.upiIntentUrl && (
-            <a
-              href={placedOrder.upiIntentUrl}
-              className="inline-flex min-h-[44px] items-center rounded-lg bg-zinc-900 px-3.5 text-xs font-bold text-white hover:bg-zinc-800"
-            >
-              Open UPI Intent
-            </a>
-          )}
+          <span className="inline-flex min-h-[36px] items-center rounded-lg border border-orange-200 bg-orange-50 px-3 text-xs font-bold text-[#9A3412]">
+            Simulated Payment (In-App)
+          </span>
         </div>
 
         {paymentData && (
@@ -333,7 +333,7 @@ export function Step4LiveTracker({
                     }}
                     className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 font-bold text-white cursor-pointer"
                   >
-                    Retry Payment
+                    Retry Simulated Payment
                   </button>
                   <button
                     type="button"
@@ -386,7 +386,7 @@ export function Step4LiveTracker({
                       onClick={() => onMarkMemberPaid(pm.memberId, "PAID")}
                       className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
                     >
-                      Mark paid (host)
+                      Mark Paid (Simulated)
                     </button>
                   )}
                 </div>
@@ -482,7 +482,9 @@ export function Step4LiveTracker({
               <button
                 type="button"
                 onClick={() => {
-                  onChangeGateRunnerMode("volunteer");
+                  if (gateRunnerMode === "volunteer") return;
+                  setVolunteerAccepted(false);
+                  setVolunteerAcceptOpen(true);
                   setRepUnavailableNotice(false);
                 }}
                 className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer ${
@@ -495,6 +497,8 @@ export function Step4LiveTracker({
                 type="button"
                 onClick={() => {
                   onChangeGateRunnerMode("self_collect");
+                  setVolunteerAcceptOpen(false);
+                  setVolunteerAccepted(false);
                   setReassignOpen(false);
                   setRepUnavailableNotice(false);
                 }}
@@ -506,6 +510,51 @@ export function Step4LiveTracker({
               </button>
             </div>
 
+            {volunteerAcceptOpen && gateRunnerMode === "self_collect" && (
+              <div className="rounded-xl border border-orange-200 bg-orange-50/70 p-3 space-y-2">
+                <p className="text-xs font-bold text-zinc-900">
+                  Volunteer Acceptance Required
+                </p>
+                <label className="flex items-start gap-2 text-xs text-zinc-800 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={volunteerAccepted}
+                    onChange={(e) => setVolunteerAccepted(e.target.checked)}
+                    className="mt-0.5 h-4 w-4 accent-[#C2410C]"
+                  />
+                  <span>
+                    I accept the Gate Runner role for{" "}
+                    <strong>{gateRunner.collectorFirstName} ({gateRunner.collectorWing})</strong> and
+                    will collect all labelled meals at the gate.
+                  </span>
+                </label>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={!volunteerAccepted}
+                    onClick={() => {
+                      onChangeGateRunnerMode("volunteer");
+                      setVolunteerAcceptOpen(false);
+                      setVolunteerAccepted(false);
+                    }}
+                    className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
+                  >
+                    Confirm Gate Runner
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setVolunteerAcceptOpen(false);
+                      setVolunteerAccepted(false);
+                    }}
+                    className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+                  >
+                    Stay on Self-Collection
+                  </button>
+                </div>
+              </div>
+            )}
+
             {gateRunnerMode === "volunteer" && (
               <div className="flex flex-wrap items-center gap-2">
                 <button
@@ -513,6 +562,7 @@ export function Step4LiveTracker({
                   onClick={() => {
                     const firstCandidate = replacementCandidates[0]?.id ?? "";
                     setPendingRepId(firstCandidate);
+                    setReassignAccepted(false);
                     setReassignOpen((o) => !o);
                   }}
                   className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
@@ -527,6 +577,7 @@ export function Step4LiveTracker({
                       (rep) => rep.id !== gateRunner.collectorId
                     );
                     setPendingRepId(nextCandidates[0]?.id ?? "");
+                    setReassignAccepted(false);
                     setRepUnavailableNotice(true);
                     setReassignOpen(true);
                     setReassignedNotice(null);
@@ -578,7 +629,7 @@ export function Step4LiveTracker({
                       htmlFor="reassign-rep-select"
                       className="block text-xs font-bold text-zinc-900"
                     >
-                      Select replacement Gate Runner &amp; confirm:
+                      Select replacement Gate Runner &amp; confirm acceptance:
                     </label>
                     <div className="flex flex-wrap gap-2">
                       <select
@@ -595,22 +646,35 @@ export function Step4LiveTracker({
                       </select>
                       <button
                         type="button"
+                        disabled={!reassignAccepted}
                         onClick={() => {
                           const chosen = replacementCandidates.find((r) => r.id === pendingRepId);
-                          if (!chosen) return;
+                          if (!chosen || !reassignAccepted) return;
                           onConfirmReassignRepresentative(chosen.id);
                           setReassignOpen(false);
+                          setReassignAccepted(false);
                           setRepUnavailableNotice(false);
                           setUnavailableRunnerId(null);
                           setReassignedNotice(
                             `Gate Runner reassigned to ${chosen.firstName} (${chosen.wing}).`
                           );
                         }}
-                        className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
+                        className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer"
                       >
                         Confirm Reassignment
                       </button>
                     </div>
+                    <label className="flex items-start gap-2 text-xs text-zinc-800 cursor-pointer pt-1">
+                      <input
+                        type="checkbox"
+                        checked={reassignAccepted}
+                        onChange={(e) => setReassignAccepted(e.target.checked)}
+                        className="mt-0.5 h-4 w-4 accent-[#C2410C]"
+                      />
+                      <span>
+                        Replacement volunteer accepts Gate Runner responsibility for this handover.
+                      </span>
+                    </label>
                   </>
                 )}
               </div>

@@ -791,17 +791,32 @@ function parseTimeToMins(timeStr: string): number | null {
   return hours * 60 + mins;
 }
 
-export function isSlotWithinPickupHours(windowId: PickupWindow, pickupHours: string): boolean {
-  if (windowId === "now") return true;
-  const slot = PICKUP_WINDOWS.find((w) => w.id === windowId);
-  if (!slot || slot.startMins < 0) return true;
+export function isSlotWithinPickupHours(
+  windowId: PickupWindow,
+  pickupHours: string,
+  nowMinutes?: number
+): boolean {
   const parts = pickupHours.split(/[–-]/);
   if (parts.length !== 2) return true;
   const openMins = parseTimeToMins(parts[0]);
   const closeMins = parseTimeToMins(parts[1]);
   if (openMins === null || closeMins === null) return true;
+
+  const isOvernight = closeMins <= openMins;
+
+  if (windowId === "now") {
+    if (nowMinutes === undefined) return true;
+    if (isOvernight) {
+      return nowMinutes >= openMins || nowMinutes <= closeMins;
+    }
+    return nowMinutes >= openMins && nowMinutes <= closeMins;
+  }
+
+  const slot = PICKUP_WINDOWS.find((w) => w.id === windowId);
+  if (!slot || slot.startMins < 0) return true;
+
   // Handle overnight window (e.g. 07:00 AM – 02:00 AM)
-  if (closeMins <= openMins) {
+  if (isOvernight) {
     return slot.startMins >= openMins || slot.endMins <= closeMins;
   }
   return slot.startMins >= openMins && slot.endMins <= closeMins;
@@ -1020,6 +1035,7 @@ export function findCompatiblePools(
     pickupWindow: PickupWindow;
     restaurantId?: string;
     campusPickupHours?: string;
+    nowMinutes?: number;
   }
 ): WingPool[] {
   return pools.filter(
@@ -1028,7 +1044,7 @@ export function findCompatiblePools(
       pool.addressId === filter.addressId &&
       doPickupWindowsOverlap(pool.pickupWindow, filter.pickupWindow) &&
       (filter.campusPickupHours === undefined ||
-        isSlotWithinPickupHours(pool.pickupWindow, filter.campusPickupHours)) &&
+        isSlotWithinPickupHours(pool.pickupWindow, filter.campusPickupHours, filter.nowMinutes)) &&
       (filter.restaurantId === undefined || pool.restaurantId === filter.restaurantId)
   );
 }
