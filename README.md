@@ -4,6 +4,39 @@
 
 ---
 
+## The Problem
+
+Solo food ordering on college campuses breaks down on small late-night and mealtime orders:
+- **High fee-to-order ratio:** In our pilot survey (`n = 21`, convenience sample from college groups), **16/21** students cancelled an order under ₹120 because of delivery and platform fees.
+- **Messy group bill splitting:** **17/21** students faced delays, awkwardness, or forgotten payments when splitting group bills.
+- **Campus gate congestion:** Separate orders cause multiple riders to wait outside hostel gates instead of batching drops at one approved perimeter point.
+
+---
+
+## The Solution
+
+**Hostel Squad** coordinates one consolidated restaurant order per hostel wing or PG/flat cluster around the **Swiggy Food MCP** schema:
+
+1. **Discover or Start a Pool (`Step 1`):** Choose **Hostel Wing** or **PG / Flat**, select an approved **Campus Gate Drop Zone** (first name + wing only; room numbers are never stored) with configurable pickup hours, pick a **Campus Pickup Slot** (ASAP or overlapping time windows), and join a compatible nearby pool or start a new one.
+2. **Shared Group Cart (`Step 2`):** Switch between squad members to add dishes into one host cart (`update_food_cart`), search menus (`search_menu`), and check/apply coupons (`fetch_food_coupons`, `apply_food_coupon`).
+3. **Wing-Pool Fee Splitting (`Step 3`):** Pool delivery (`₹40`) and platform (`₹18`) fees across all active payers, track the pool lifecycle state (`Open`, `Closing Soon`, `Awaiting Confirmation`, `Payment Pending`, `Confirmed`, `Expired`, `Cancelled`), and view **Solo vs Squad** per-person savings.
+4. **Exact UPI Split & Campus Gate Pickup (`Step 4`):** Default to **Itemized Split** (with **Equal Split** for shared meals) powered by `computeSplit` largest-remainder rounding, freeze the reviewed total before simulated UPI placement, handle `GATEWAY_TIMEOUT` safely via `get_food_orders`, and track the 6-stage pickup timeline (`Confirmed → Preparing → On the Way → Arriving at Gate → Ready for Pickup → Collected`) with **Voluntary Gate Runner** or **Self-Collection** and **Individually Labelled Meals**.
+
+---
+
+## Examples
+
+- **Fee-Splitting Math (`₹58` total fees = `₹40` delivery + `₹18` platform):**
+  - Ordering solo adds `₹58` in fees to one student's bill.
+  - Pooling across **3 payers** reduces the fee share to ~`₹19–₹20` per person (`₹38.67` saved per person).
+  - Pooling across **6 payers** (3 squad members + 3 wingmates) reduces the fee share to ~`₹9–₹10` per person (`₹48.33` saved per person).
+- **Exact-Sum Rounding (`web/lib/splitMath.ts`):**
+  - With 3 payers, `₹300` in items, `₹58` in fees, and an odd `₹37` coupon (`Order Total = ₹321`):
+    - **Equal Split:** `[107, 107, 107]` → sums to `₹321`
+    - **Itemized Split (`₹100 / ₹110 / ₹90`):** `[107, 117, 97]` → sums to `₹321`
+
+---
+
 ## How to Run
 
 ### Live Prototype (Railway)
@@ -28,6 +61,20 @@ npm run dev
 3. **0:30–0:45 — Wing-Pool & Lifecycle (`Step 3`):** Inspect the **Solo vs Squad** per-person fee savings (`₹40` delivery + `₹18` platform fee split across active payers) and the pool lifecycle badge (`Open`, `Closing Soon`, `Expired`, etc.).
 4. **0:45–1:10 — Review, Freeze & Simulated Pay (`Step 4`):** Toggle **Equal Split** vs **Itemized Split** (`computeSplit` guarantees exact integer-rupee sums). Apply a coupon to see totals recalculate and require re-confirmation. Confirm the frozen total and click **Place Squad Order (Simulated)**.
 5. **1:10–1:30 — Campus Gate Pickup & MCP Inspector:** Mark members **Paid**, step through the 6-stage pickup timeline (`Confirmed → Preparing → On the Way → Arriving at Gate → Ready for Pickup → Collected`) using **Fast-forward demo**, inspect **Individually Labelled Meals**, test **Voluntary Gate Runner** vs **Self-Collection**, and watch live JSON payloads in the **Swiggy MCP Inspector**.
+
+---
+
+## Technology Used
+
+| Layer | Technology | Purpose |
+| --- | --- | --- |
+| **Framework** | Next.js 16 (App Router) | Routing (`/`, `/join/[code]`), SSR/static optimization |
+| **UI & Styling** | React 19, TypeScript, Tailwind CSS v4 | Responsive mobile/desktop UI, `data-theme="midnight"` tokens |
+| **QR Generation** | `qrcode` | Client-side scannable squad invite QR codes |
+| **Tab Sync** | `BroadcastChannel` + `localStorage` | Same-browser live sync between host and `/join/[code]` tabs |
+| **MCP Simulation** | `web/lib/swiggyMcpMock.ts` | Client-side simulation mirroring 11 Swiggy Food MCP tools |
+| **Split Math** | `web/lib/splitMath.ts` | Pure largest-remainder integer-rupee split with dev invariant |
+| **Hosting** | Railway | Live production deployment (`web-production-5b806806.up.railway.app`) |
 
 ---
 
