@@ -77,9 +77,12 @@ export interface VerifiedAddress {
   addressId: string;
   label: string;
   setup: LivingSetup;
+  campusName: string;
   recipientFirstName: string;
   wing: string;
   gateNote: string;
+  pickupHours: string;
+  pickupInstructions: string;
   etaSavedMins: number;
 }
 
@@ -250,7 +253,7 @@ export interface PlaceFoodOrderParams {
   timeoutOrderExists?: boolean;
 }
 
-export type OrderPaymentStatus = "PENDING_PAYMENT" | "PAID";
+export type OrderPaymentStatus = "PENDING_PAYMENT" | "PAID" | "FAILED" | "EXPIRED";
 
 export interface PlaceFoodOrderData {
   orderId: string;
@@ -304,13 +307,16 @@ export interface GetFoodOrdersData {
 
 export function formatPaymentStatus(status: OrderPaymentStatus | "CONFIRMED"): string {
   if (status === "PAID") return "Paid";
+  if (status === "FAILED") return "Failed";
+  if (status === "EXPIRED") return "Expired";
   if (status === "CONFIRMED") return "Confirmed";
-  return "Awaiting payment";
+  return "Pending";
 }
 
 export interface CheckPaymentStatusParams {
   orderId: string;
   memberId?: string;
+  nextStatus?: OrderPaymentStatus;
 }
 
 export interface MemberPaymentRecord {
@@ -335,9 +341,11 @@ export const POLL_MS = 10_000 as const;
 
 export type DeliveryTrackingStage =
   | "CONFIRMED"
-  | "PREPARING_AT_RESTAURANT"
-  | "OUT_FOR_DELIVERY"
-  | "DELIVERED_TO_GATE";
+  | "PREPARING"
+  | "ON_THE_WAY"
+  | "ARRIVING_AT_GATE"
+  | "READY_FOR_PICKUP"
+  | "COLLECTED";
 
 export interface TrackFoodOrderData {
   orderId: string;
@@ -357,36 +365,48 @@ export const VERIFIED_GATE_ADDRESSES: readonly VerifiedAddress[] = [
     addressId: "addr_hostel_main_gate",
     label: "Main Hostel Gate Drop Zone",
     setup: "hostel",
+    campusName: "North Campus Hostels",
     recipientFirstName: "Aarav",
     wing: "Hostel H4 - Wing B",
     gateNote: "Zero gate-wait for riders",
+    pickupHours: "07:00 AM – 02:00 AM",
+    pickupInstructions: "Riders drop at Security Barrier #1 only (no campus block entry).",
     etaSavedMins: 8,
   },
   {
     addressId: "addr_hostel_wing_b",
     label: "Hostel H4 - Wing B Gate",
     setup: "hostel",
+    campusName: "North Campus Hostels",
     recipientFirstName: "Aarav",
     wing: "Hostel H4 - Wing B",
     gateNote: "Common lobby handoff",
+    pickupHours: "07:00 AM – 02:00 AM",
+    pickupInstructions: "Meet rider at H4 outer perimeter gate; student ID required after 10 PM.",
     etaSavedMins: 5,
   },
   {
     addressId: "addr_pg_caretaker",
     label: "Sunrise PG Main Gate",
     setup: "pg_flat",
+    campusName: "South Campus PG Cluster",
     recipientFirstName: "Priya",
     wing: "Sunrise PG - North Lane",
     gateNote: "Caretaker desk drop",
+    pickupHours: "08:00 AM – 11:30 PM",
+    pickupInstructions: "Leave labelled packets at Caretaker Desk; no floor access for riders.",
     etaSavedMins: 7,
   },
   {
     addressId: "addr_flat_cluster",
     label: "Block C Flats Entry Gate",
     setup: "pg_flat",
+    campusName: "South Campus PG Cluster",
     recipientFirstName: "Rohan",
     wing: "Block C Flats",
     gateNote: "Zero lift-wait for riders",
+    pickupHours: "08:00 AM – 11:30 PM",
+    pickupInstructions: "Handover at Block C guard kiosk; riders stay outside main gate.",
     etaSavedMins: 6,
   },
 ] as const;
@@ -718,11 +738,82 @@ export interface WingPoolMember {
   items: WingPoolMemberItem[];
 }
 
+export type PickupWindow = "now" | "lunch_1pm" | "lunch_130pm" | "night_1030pm";
+
+export interface PickupWindowMeta {
+  id: PickupWindow;
+  label: string;
+  rangeLabel: string;
+  startMins: number;
+  endMins: number;
+}
+
+export const PICKUP_WINDOWS: readonly PickupWindowMeta[] = [
+  { id: "now", label: "ASAP Pickup", rangeLabel: "Next 20–30 mins", startMins: -1, endMins: -1 },
+  {
+    id: "lunch_1pm",
+    label: "1:00–1:30 PM",
+    rangeLabel: "1:00 PM – 1:30 PM",
+    startMins: 13 * 60,
+    endMins: 13 * 60 + 30,
+  },
+  {
+    id: "lunch_130pm",
+    label: "1:15–1:45 PM",
+    rangeLabel: "1:15 PM – 1:45 PM",
+    startMins: 13 * 60 + 15,
+    endMins: 13 * 60 + 45,
+  },
+  {
+    id: "night_1030pm",
+    label: "10:30–11:00 PM",
+    rangeLabel: "10:30 PM – 11:00 PM",
+    startMins: 22 * 60 + 30,
+    endMins: 23 * 60,
+  },
+] as const;
+
+export function doPickupWindowsOverlap(a: PickupWindow, b: PickupWindow): boolean {
+  if (a === b) return true;
+  const metaA = PICKUP_WINDOWS.find((w) => w.id === a);
+  const metaB = PICKUP_WINDOWS.find((w) => w.id === b);
+  if (!metaA || !metaB) return false;
+  if (metaA.startMins < 0 || metaB.startMins < 0) return false;
+  return metaA.startMins < metaB.endMins && metaB.startMins < metaA.endMins;
+}
+
+function parseTimeToMins(timeStr: string): number | null {
+  const match = timeStr.trim().match(/^(\d{1,2}):(\d{2})\s*(AM|PM)$/i);
+  if (!match) return null;
+  let hours = Number(match[1]) % 12;
+  const mins = Number(match[2]);
+  if (match[3].toUpperCase() === "PM") hours += 12;
+  return hours * 60 + mins;
+}
+
+export function isSlotWithinPickupHours(windowId: PickupWindow, pickupHours: string): boolean {
+  if (windowId === "now") return true;
+  const slot = PICKUP_WINDOWS.find((w) => w.id === windowId);
+  if (!slot || slot.startMins < 0) return true;
+  const parts = pickupHours.split(/[–-]/);
+  if (parts.length !== 2) return true;
+  const openMins = parseTimeToMins(parts[0]);
+  const closeMins = parseTimeToMins(parts[1]);
+  if (openMins === null || closeMins === null) return true;
+  // Handle overnight window (e.g. 07:00 AM – 02:00 AM)
+  if (closeMins <= openMins) {
+    return slot.startMins >= openMins || slot.endMins <= closeMins;
+  }
+  return slot.startMins >= openMins && slot.endMins <= closeMins;
+}
+
 export interface WingPool {
   poolId: string;
   restaurantId: string;
   restaurantName: string;
   wing: string;
+  addressId: string;
+  pickupWindow: PickupWindow;
   closesAtSeconds: number;
   joinedMembers: WingPoolMember[];
   deliveryFee: number;
@@ -735,6 +826,8 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     restaurantId: "rest_campus_101",
     restaurantName: "Midnight Maggi & Chai Point",
     wing: "Hostel H4 - Wing B",
+    addressId: "addr_hostel_main_gate",
+    pickupWindow: "now",
     closesAtSeconds: 480, // 8:00 countdown
     joinedMembers: [
       {
@@ -764,6 +857,8 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     restaurantId: "rest_campus_102",
     restaurantName: "Sharma Ji Paratha & Thali House",
     wing: "Hostel H4 - Wing B",
+    addressId: "addr_hostel_main_gate",
+    pickupWindow: "lunch_1pm",
     closesAtSeconds: 600,
     joinedMembers: [
       {
@@ -787,6 +882,8 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     restaurantId: "rest_campus_103",
     restaurantName: "Biryani & Roll Adda",
     wing: "Hostel H4 - Wing B",
+    addressId: "addr_hostel_wing_b",
+    pickupWindow: "now",
     closesAtSeconds: 540,
     joinedMembers: [
       {
@@ -810,6 +907,8 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     restaurantId: "rest_campus_104",
     restaurantName: "South Campus Dosa Corner",
     wing: "Hostel H4 - Wing B",
+    addressId: "addr_hostel_main_gate",
+    pickupWindow: "now",
     closesAtSeconds: 450,
     joinedMembers: [
       {
@@ -833,6 +932,8 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     restaurantId: "rest_campus_101",
     restaurantName: "Midnight Maggi & Chai Point",
     wing: "Sunrise PG - North Lane",
+    addressId: "addr_pg_caretaker",
+    pickupWindow: "night_1030pm",
     closesAtSeconds: 510,
     joinedMembers: [
       {
@@ -856,6 +957,8 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     restaurantId: "rest_campus_104",
     restaurantName: "South Campus Dosa Corner",
     wing: "Sunrise PG - North Lane",
+    addressId: "addr_pg_caretaker",
+    pickupWindow: "now",
     closesAtSeconds: 420,
     joinedMembers: [
       {
@@ -881,6 +984,27 @@ export const OPEN_WING_POOLS: readonly WingPool[] = [
     platformFee: 18,
   },
 ] as const;
+
+export function findCompatiblePools(
+  pools: readonly WingPool[],
+  filter: {
+    wing: string;
+    addressId: string;
+    pickupWindow: PickupWindow;
+    restaurantId?: string;
+    campusPickupHours?: string;
+  }
+): WingPool[] {
+  return pools.filter(
+    (pool) =>
+      pool.wing === filter.wing &&
+      pool.addressId === filter.addressId &&
+      doPickupWindowsOverlap(pool.pickupWindow, filter.pickupWindow) &&
+      (filter.campusPickupHours === undefined ||
+        isSlotWithinPickupHours(pool.pickupWindow, filter.campusPickupHours)) &&
+      (filter.restaurantId === undefined || pool.restaurantId === filter.restaurantId)
+  );
+}
 
 // ---------------------------------------------------------------------------
 // Deterministic Blend Score (No Fake AI Claims)
@@ -1967,6 +2091,7 @@ export async function check_payment_status(
   const requestPayload: CheckPaymentStatusParams = {
     orderId: params.orderId,
     ...(params.memberId !== undefined ? { memberId: params.memberId } : {}),
+    ...(params.nextStatus !== undefined ? { nextStatus: params.nextStatus } : {}),
   };
 
   return simulateMcpCall(
@@ -1983,16 +2108,21 @@ export async function check_payment_status(
           status: "PENDING_PAYMENT" as OrderPaymentStatus,
         }));
 
+      const targetStatus: OrderPaymentStatus = params.nextStatus ?? "PAID";
       const updated = params.memberId
         ? existing.map((m) =>
-            m.memberId === params.memberId ? { ...m, status: "PAID" as OrderPaymentStatus } : m
+            m.memberId === params.memberId ? { ...m, status: targetStatus } : m
           )
         : existing;
 
       orderPaymentMap.set(params.orderId, updated);
       const overallStatus: OrderPaymentStatus = updated.every((m) => m.status === "PAID")
         ? "PAID"
-        : "PENDING_PAYMENT";
+        : updated.some((m) => m.status === "EXPIRED")
+          ? "EXPIRED"
+          : updated.some((m) => m.status === "FAILED")
+            ? "FAILED"
+            : "PENDING_PAYMENT";
 
       return {
         success: true,
@@ -2012,12 +2142,14 @@ const orderCreatedAtMap = new Map<string, number>();
 const orderFastForwardSteps = new Map<string, number>();
 const TRACKING_STAGES: readonly DeliveryTrackingStage[] = [
   "CONFIRMED",
-  "PREPARING_AT_RESTAURANT",
-  "OUT_FOR_DELIVERY",
-  "DELIVERED_TO_GATE",
+  "PREPARING",
+  "ON_THE_WAY",
+  "ARRIVING_AT_GATE",
+  "READY_FOR_PICKUP",
+  "COLLECTED",
 ] as const;
 const STAGE_DURATION_MS = 12_000;
-const STAGE_ETAS = [20, 14, 6, 0] as const;
+const STAGE_ETAS = [22, 16, 9, 3, 0, 0] as const;
 
 function buildTrackSnapshot(orderId: string): TrackFoodOrderData {
   const now = Date.now();

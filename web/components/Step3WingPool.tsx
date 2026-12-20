@@ -4,6 +4,8 @@ import { EvidenceChip } from "@/components/EvidenceChip";
 import { useCountUp } from "@/components/useCountUp";
 import {
   OPEN_WING_POOLS,
+  findCompatiblePools,
+  type PickupWindow,
   type SoloVsSquadResult,
   type WeeklyBudgetStatus,
 } from "@/lib/swiggyMcpMock";
@@ -16,9 +18,12 @@ function formatTimer(seconds: number): string {
 }
 
 interface Step3WingPoolProps {
+  demoMode: boolean;
   selectedRestaurantId: string;
   selectedRestaurantName: string;
   currentWing: string;
+  addressId: string;
+  pickupWindow: PickupWindow;
   selectedPoolId: string;
   secondsLeft: number;
   isPoolClosed: boolean;
@@ -33,9 +38,12 @@ interface Step3WingPoolProps {
 }
 
 export function Step3WingPool({
+  demoMode,
   selectedRestaurantId,
   selectedRestaurantName,
   currentWing,
+  addressId,
+  pickupWindow,
   selectedPoolId,
   secondsLeft,
   isPoolClosed,
@@ -49,9 +57,12 @@ export function Step3WingPool({
   weeklyBudget,
 }: Step3WingPoolProps) {
   const animatedSaved = useCountUp(soloVsSquad.totalSaved, 600);
-  const matchingPools = OPEN_WING_POOLS.filter(
-    (p) => p.restaurantId === selectedRestaurantId && p.wing === currentWing
-  );
+  const matchingPools = findCompatiblePools(OPEN_WING_POOLS, {
+    wing: currentWing,
+    addressId,
+    pickupWindow,
+    restaurantId: selectedRestaurantId,
+  });
   return (
     <div className="grid grid-cols-1 lg:grid-cols-2 gap-4 items-stretch">
       <section className="rounded-2xl border border-orange-200 bg-orange-50/50 p-4 space-y-3 text-zinc-900 flex flex-col justify-between">
@@ -63,10 +74,12 @@ export function Step3WingPool({
             Delivery ₹40 + Platform ₹18
           </span>
         </div>
-        <div className="flex flex-wrap gap-1.5">
-          <EvidenceChip id="cancelledSmallOrders" />
-          <EvidenceChip id="wantPooledFees" />
-        </div>
+        {demoMode && (
+          <div className="flex flex-wrap gap-1.5">
+            <EvidenceChip id="cancelledSmallOrders" />
+            <EvidenceChip id="wantPooledFees" />
+          </div>
+        )}
 
         <div className="space-y-2.5">
           {matchingPools.length === 0 ? (

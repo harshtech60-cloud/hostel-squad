@@ -17,6 +17,7 @@ import {
   INITIAL_DUES_LEDGER,
   MCP_SIMULATION_LABEL,
   OPEN_WING_POOLS,
+  PICKUP_WINDOWS,
   POLL_MS,
   RIDER_MIN_PER_DELIVERY,
   VERIFIED_GATE_ADDRESSES,
@@ -29,6 +30,7 @@ import {
   check_payment_status,
   computeBlendScore,
   fetch_food_coupons,
+  findCompatiblePools,
   getWeeklyBudgetStatus,
   get_addresses,
   get_food_cart,
@@ -48,11 +50,14 @@ import {
   type LivingSetup,
   type MemberPreferences,
   type MenuItem,
+  type OrderPaymentStatus,
+  type PickupWindow,
   type PlaceFoodOrderData,
   type SwiggyMcpLogEntry,
   type SwiggyMenuCategory,
   type SwiggyRestaurant,
   type TrackFoodOrderData,
+  type WingPool,
 } from "@/lib/swiggyMcpMock";
 import {
   publishSquadEvent,
@@ -91,6 +96,11 @@ export default function Home() {
   const [livingSetup, setLivingSetup] = useState<LivingSetup>("hostel");
   const [wing, setWing] = useState<string>(HOSTEL_WINGS[0]);
   const [addressId, setAddressId] = useState<string>(VERIFIED_GATE_ADDRESSES[0].addressId);
+  const [pickupHoursByCampus, setPickupHoursByCampus] = useState<Record<string, string>>({
+    "North Campus Hostels": "07:00 AM – 02:00 AM",
+    "South Campus PG Cluster": "08:00 AM – 11:30 PM",
+  });
+  const [pickupWindow, setPickupWindow] = useState<PickupWindow>("now");
   const [members, setMembers] = useState<MemberPreferences[]>([...DEFAULT_SQUAD_MEMBERS]);
   const [squadCode, setSquadCode] = useState<string>("H4-WING-B-402");
   const [copiedLink, setCopiedLink] = useState<boolean>(false);
@@ -146,6 +156,10 @@ export default function Home() {
   // Step 4: UPI Payment, Confirmation Gate & Live Tracking
   const [splitMode, setSplitMode] = useState<"equal" | "itemized">("itemized");
   const [confirmedByHost, setConfirmedByHost] = useState<boolean>(false);
+  const [frozenReviewTotal, setFrozenReviewTotal] = useState<number | null>(null);
+  const [totalsChangedNeedsReview, setTotalsChangedNeedsReview] = useState<boolean>(false);
+  const isPlacingOrderRef = useRef<boolean>(false);
+  const [restaurantUnavailable, setRestaurantUnavailable] = useState<boolean>(false);
   const [hostUpiHandle, setHostUpiHandle] = useState<string>("aarav.h4@okicici");
   const [timeoutOrderExists, setTimeoutOrderExists] = useState<boolean>(true);
   const [orderNotice, setOrderNotice] = useState<string | null>(null);
@@ -156,6 +170,8 @@ export default function Home() {
   const [trackCooldownSecs, setTrackCooldownSecs] = useState<number>(0);
   const [duesLedger, setDuesLedger] = useState<DuesEntry[]>([...INITIAL_DUES_LEDGER]);
   const [gateRotation, setGateRotation] = useState<number>(0);
+  const [gateRunnerMode, setGateRunnerMode] = useState<"volunteer" | "self_collect">("volunteer");
+  const [gateDelayMins, setGateDelayMins] = useState<number>(0);
 
   // MCP Inspector Logs
   const [mcpLogs, setMcpLogs] = useState<SwiggyMcpLogEntry[]>([]);
@@ -208,11 +224,13 @@ export default function Home() {
     });
   }, [squadCode, wing, selectedRestaurant, selectedPoolId, poolCountdowns]);
 
-  const isDemoMode = useSyncExternalStore(
+  const isUrlDemo = useSyncExternalStore(
     () => () => {},
     () => new URLSearchParams(window.location.search).get("demo") === "1",
     () => false
   );
+  const [demoModeOverride, setDemoModeOverride] = useState<boolean | null>(null);
+  const isDemoMode = demoModeOverride ?? isUrlDemo;
 
   const handleLoadDemo = async () => {
     const topRestaurant = rankedRestaurants[0]?.restaurant ?? CAMPUS_RESTAURANTS[0];
@@ -273,6 +291,10 @@ export default function Home() {
       : [];
     const fullDemoCart = [...demoCart, ...pooledDemoEntries];
     setActiveView("student");
+    setLivingSetup("hostel");
+    setWing(HOSTEL_WINGS[0]);
+    setAddressId(VERIFIED_GATE_ADDRESSES[0].addressId);
+    setPickupWindow("now");
     setSelectedRestaurant(topRestaurant);
     setRestaurantChosen(true);
     setMenuCategories(topMenu);
@@ -332,6 +354,8 @@ export default function Home() {
   const selectedAddress =
     VERIFIED_GATE_ADDRESSES.find((a) => a.addressId === addressId) ??
     VERIFIED_GATE_ADDRESSES[0];
+  const currentCampusPickupHours =
+    pickupHoursByCampus[selectedAddress.campusName] ?? selectedAddress.pickupHours;
 
   const handleSwitchLivingSetup = async (nextSetup: LivingSetup) => {
     setLivingSetup(nextSetup);
@@ -391,9 +415,12 @@ export default function Home() {
   const handleSelectRestaurant = async (restaurant: SwiggyRestaurant) => {
     setSelectedRestaurant(restaurant);
     setRestaurantChosen(true);
-    const matchingPool = OPEN_WING_POOLS.find(
-      (p) => p.restaurantId === restaurant.id && p.wing === wing
-    );
+    const matchingPool = findCompatiblePools(OPEN_WING_POOLS, {
+      wing,
+      addressId,
+      pickupWindow,
+      restaurantId: restaurant.id,
+    })[0];
     setSelectedPoolId(matchingPool ? matchingPool.poolId : "");
     setJoinedPoolIds({});
     setCustomPoolStarted(false);
@@ -411,6 +438,56 @@ export default function Home() {
     if (response.success) {
       setMenuCategories(response.structuredContent.categories);
     }
+  };
+
+  const handleJoinPoolFromHome = async (pool: WingPool) => {
+    const restaurant =
+      CAMPUS_RESTAURANTS.find((r) => r.id === pool.restaurantId) ?? CAMPUS_RESTAURANTS[0];
+    const allPooledIds = new Set(OPEN_WING_POOLS.flatMap((p) => p.joinedMembers.map((jm) => jm.id)));
+    const userItems =
+      selectedRestaurant.id === restaurant.id
+        ? sharedCart.filter((entry) => !allPooledIds.has(entry.memberId))
+        : [];
+    const pooledEntries: SharedCartEntry[] = pool.joinedMembers.flatMap((jm) =>
+      jm.items.map((it) => ({
+        memberId: jm.id,
+        memberName: jm.firstName,
+        menu_item_id: it.menu_item_id,
+        name: it.name,
+        price: it.price,
+        quantity: it.quantity,
+      }))
+    );
+    const nextCart = [...userItems, ...pooledEntries];
+
+    setSelectedRestaurant(restaurant);
+    setRestaurantChosen(true);
+    setSelectedPoolId(pool.poolId);
+    setJoinedPoolIds({ [pool.poolId]: true });
+    setCustomPoolStarted(false);
+    setAppliedCouponCode(null);
+    setAppliedCouponDiscount(0);
+    setSharedCart(nextCart);
+    setCurrentStep(2);
+    setIsLoadingMcp(true);
+    const [menuRes] = await Promise.all([
+      search_menu({ restaurantId: restaurant.id, addressId, query: menuQuery }, handleMcpLog),
+      syncCart(nextCart),
+    ]);
+    setIsLoadingMcp(false);
+    if (menuRes.response.success) {
+      setMenuCategories(menuRes.response.structuredContent.categories);
+    }
+  };
+
+  const handleStartPoolFromHome = async (restaurant: SwiggyRestaurant) => {
+    await handleSelectRestaurant(restaurant);
+    setCustomPoolStarted(true);
+  };
+
+  const handleOrderIndependentlyFromHome = async (restaurant: SwiggyRestaurant) => {
+    await handleSelectRestaurant(restaurant);
+    setCustomPoolStarted(false);
   };
 
   const handleSearchMenu = async (nextQuery: string) => {
@@ -496,6 +573,11 @@ export default function Home() {
             },
           ];
     setSharedCart(nextCart);
+    if (frozenReviewTotal !== null || confirmedByHost) {
+      setFrozenReviewTotal(null);
+      setConfirmedByHost(false);
+      setTotalsChangedNeedsReview(true);
+    }
     await syncCart(nextCart);
   };
 
@@ -508,6 +590,11 @@ export default function Home() {
       )
       .filter((e) => e.quantity > 0);
     setSharedCart(nextCart);
+    if (frozenReviewTotal !== null || confirmedByHost) {
+      setFrozenReviewTotal(null);
+      setConfirmedByHost(false);
+      setTotalsChangedNeedsReview(true);
+    }
     await syncCart(nextCart);
   };
 
@@ -527,7 +614,52 @@ export default function Home() {
       setMcpCart(cart);
       setAppliedCouponCode(response.structuredContent.couponCode);
       setAppliedCouponDiscount(response.structuredContent.discountAmount);
+      setFrozenReviewTotal(null);
+      setTotalsChangedNeedsReview(true);
+      setConfirmedByHost(false);
     }
+  };
+
+  const handleRemovePayer = async (memberId: string) => {
+    if (members[0]?.id === memberId) return;
+    const nextMembers = members.filter((m) => m.id !== memberId);
+    const nextCart = sharedCart.filter((e) => e.memberId !== memberId);
+    if (nextMembers.length !== members.length) {
+      setMembers(nextMembers);
+    }
+    setSharedCart(nextCart);
+    setFrozenReviewTotal(null);
+    setTotalsChangedNeedsReview(true);
+    setConfirmedByHost(false);
+    await syncCart(nextCart);
+  };
+
+  const handleCancelOrRecoverOrder = () => {
+    setPlacedOrder(null);
+    setPaymentData(null);
+    setTrackingData(null);
+    setOrderNotice(null);
+    setConfirmedByHost(false);
+  };
+
+  const handleStartAnotherPool = () => {
+    handleCancelOrRecoverOrder();
+    setJoinedPoolIds({});
+    setCustomPoolStarted(true);
+    setRestaurantUnavailable(false);
+    setCurrentStep(1);
+  };
+
+  const handleOrderIndependentlyRecover = () => {
+    handleCancelOrRecoverOrder();
+    const allPooledIds = new Set(OPEN_WING_POOLS.flatMap((p) => p.joinedMembers.map((jm) => jm.id)));
+    const squadOnlyCart = sharedCart.filter((e) => !allPooledIds.has(e.memberId));
+    setJoinedPoolIds({});
+    setCustomPoolStarted(false);
+    setRestaurantUnavailable(false);
+    setSharedCart(squadOnlyCart);
+    void syncCart(squadOnlyCart);
+    setCurrentStep(2);
   };
 
   const handleRefreshCart = async () => {
@@ -539,7 +671,15 @@ export default function Home() {
 
   const handleTogglePool = async (poolId: string) => {
     const pool = OPEN_WING_POOLS.find((p) => p.poolId === poolId);
-    if (!pool || pool.restaurantId !== selectedRestaurant.id || pool.wing !== wing) return;
+    if (
+      !pool ||
+      pool.restaurantId !== selectedRestaurant.id ||
+      pool.wing !== wing ||
+      pool.addressId !== addressId ||
+      pool.pickupWindow !== pickupWindow
+    ) {
+      return;
+    }
 
     const wasJoined = Boolean(joinedPoolIds[poolId]);
     const pooledIds = new Set(pool.joinedMembers.map((jm) => jm.id));
@@ -564,12 +704,37 @@ export default function Home() {
     setSelectedPoolId(poolId);
     setJoinedPoolIds((prev) => ({ ...prev, [poolId]: !wasJoined }));
     setSharedCart(nextCart);
+    if (frozenReviewTotal !== null || confirmedByHost) {
+      setFrozenReviewTotal(null);
+      setConfirmedByHost(false);
+      setTotalsChangedNeedsReview(true);
+    }
     await syncCart(nextCart);
   };
 
+  const compatibleHomePools = findCompatiblePools(OPEN_WING_POOLS, {
+    wing,
+    addressId,
+    pickupWindow,
+    campusPickupHours: currentCampusPickupHours,
+  });
+
   const activePool =
-    OPEN_WING_POOLS.find((p) => p.restaurantId === selectedRestaurant.id && p.wing === wing) ??
-    null;
+    findCompatiblePools(OPEN_WING_POOLS, {
+      wing,
+      addressId,
+      pickupWindow,
+      restaurantId: selectedRestaurant.id,
+      campusPickupHours: currentCampusPickupHours,
+    })[0] ?? null;
+
+  const requestedPickupLabel =
+    PICKUP_WINDOWS.find((w) => w.id === pickupWindow)?.rangeLabel ?? "Next 20–30 mins";
+  const baseEtaText = trackingData
+    ? `~${trackingData.etaMinutes + gateDelayMins} mins`
+    : gateDelayMins > 0
+      ? `${selectedRestaurant.sla.slaString} (+${gateDelayMins}m delay)`
+      : selectedRestaurant.sla.slaString;
   const activePoolSecondsLeft = activePool
     ? Math.max(0, poolCountdowns[activePool.poolId] ?? activePool.closesAtSeconds)
     : 0;
@@ -608,6 +773,10 @@ export default function Home() {
   const squadTotalOrder = squadSplit.orderTotal;
   const memberShares = squadSplit.shares.map((share) => ({
     member: share.payer,
+    itemsTotal: share.itemsTotal,
+    deliveryFeeShare: share.deliveryFeeShare,
+    platformFeeShare: share.platformFeeShare,
+    discountShare: share.discountShare,
     amount: share.amount,
   }));
 
@@ -628,97 +797,105 @@ export default function Home() {
     rankedRestaurants[0].blend;
 
   const handlePlaceSquadOrder = async (simulateTimeout = false) => {
+    if (isPlacingOrderRef.current || placedOrder !== null) return;
+    isPlacingOrderRef.current = true;
     setOrderNotice(null);
     setIsLoadingMcp(true);
-    const orderRes = await place_food_order(
-      {
-        addressId,
-        paymentMethod: "UPI",
-        confirmedByHost,
-        currentCart: mcpCart,
-        totalAmount: squadTotalOrder,
-        memberShares: squadSplit.shares.map((s) => ({
-          memberId: s.payer.id,
-          firstName: s.payer.firstName,
-          wing: s.payer.wing,
-          amount: s.amount,
-        })),
-        upiHandle: hostUpiHandle,
-        note: `Pool ${activePool?.poolId ?? "squad-only"} at ${selectedAddress.label}`,
-        ...(simulateTimeout ? { simulateTimeout: true, timeoutOrderExists } : {}),
-      },
-      handleMcpLog
-    );
-
-    if (!orderRes.response.success && orderRes.response.error?.code === "GATEWAY_TIMEOUT") {
-      const ordersRes = await get_food_orders(
-        { addressId, activeOnly: true },
-        handleMcpLog
-      );
-      const found = ordersRes.response.structuredContent.orders.find(
-        (o) => o.status === "PENDING_PAYMENT" || o.status === "CONFIRMED"
-      );
-      if (found) {
-        const upiIntentUrl = `upi://pay?pa=${encodeURIComponent(hostUpiHandle)}&pn=HostelSquad&am=${found.toPay}&cu=INR&tn=${encodeURIComponent(`Order ${found.orderId}`)}`;
-        setPlacedOrder({
-          orderId: found.orderId,
-          cartId: mcpCart?.cartId ?? "",
+    try {
+      const orderRes = await place_food_order(
+        {
           addressId,
           paymentMethod: "UPI",
-          status: "PENDING_PAYMENT",
-          paasId: `paas_${found.orderId.replace(/^ord_/, "")}`,
-          transactionId: `TXN${found.orderId.replace(/[^a-zA-Z0-9]/g, "").toUpperCase()}`,
-          upiIntentUrl,
-          upiQrString: upiIntentUrl,
-          pollingIntervalInMs: 5000,
-          maxTimeToPollForInMs: 300000,
-          estimatedDelivery: selectedRestaurant.sla.slaString,
-          billDetails: mcpCart?.billDetails ?? {
-            itemTotal: squadSplit.itemTotal,
-            deliveryFee: squadSplit.deliveryFee,
-            platformFee: squadSplit.platformFee,
-            taxes: 0,
-            couponDiscount: squadSplit.couponDiscount,
-            toPay: found.toPay,
-          },
-        });
-        setMcpCart(null);
-        setOrderNotice(
-          "Network timed out. We checked your active orders and found your order, so it was not placed twice."
+          confirmedByHost,
+          currentCart: mcpCart,
+          totalAmount: frozenReviewTotal ?? squadTotalOrder,
+          memberShares: squadSplit.shares.map((s) => ({
+            memberId: s.payer.id,
+            firstName: s.payer.firstName,
+            wing: s.payer.wing,
+            amount: s.amount,
+          })),
+          upiHandle: hostUpiHandle,
+          note: `Pool ${activePool?.poolId ?? "squad-only"} at ${selectedAddress.label}`,
+          ...(simulateTimeout ? { simulateTimeout: true, timeoutOrderExists } : {}),
+        },
+        handleMcpLog
+      );
+
+      if (!orderRes.response.success && orderRes.response.error?.code === "GATEWAY_TIMEOUT") {
+        const ordersRes = await get_food_orders(
+          { addressId, activeOnly: true },
+          handleMcpLog
         );
-        const payRes = await check_payment_status({ orderId: found.orderId }, handleMcpLog);
+        const found = ordersRes.response.structuredContent.orders.find(
+          (o) => o.status === "PENDING_PAYMENT" || o.status === "CONFIRMED"
+        );
+        if (found) {
+          const upiIntentUrl = `upi://pay?pa=${encodeURIComponent(hostUpiHandle)}&pn=HostelSquad&am=${found.toPay}&cu=INR&tn=${encodeURIComponent(`Order ${found.orderId}`)}`;
+          setPlacedOrder({
+            orderId: found.orderId,
+            cartId: mcpCart?.cartId ?? "",
+            addressId,
+            paymentMethod: "UPI",
+            status: "PENDING_PAYMENT",
+            paasId: `paas_${found.orderId.replace(/^ord_/, "")}`,
+            transactionId: `TXN${found.orderId.replace(/[^a-zA-Z0-9]/g, "").toUpperCase()}`,
+            upiIntentUrl,
+            upiQrString: upiIntentUrl,
+            pollingIntervalInMs: 5000,
+            maxTimeToPollForInMs: 300000,
+            estimatedDelivery: selectedRestaurant.sla.slaString,
+            billDetails: mcpCart?.billDetails ?? {
+              itemTotal: squadSplit.itemTotal,
+              deliveryFee: squadSplit.deliveryFee,
+              platformFee: squadSplit.platformFee,
+              taxes: 0,
+              couponDiscount: squadSplit.couponDiscount,
+              toPay: found.toPay,
+            },
+          });
+          setMcpCart(null);
+          setOrderNotice(
+            "Network timed out. We checked your active orders and found your order, so it was not placed twice."
+          );
+          const payRes = await check_payment_status({ orderId: found.orderId }, handleMcpLog);
+          if (payRes.response.success) {
+            setPaymentData(payRes.response.structuredContent);
+          }
+          await pollTrackingSafely(found.orderId);
+        } else {
+          setOrderNotice("Order not found. Safe to try again");
+        }
+        return;
+      }
+
+      if (orderRes.response.success) {
+        setPlacedOrder(orderRes.response.structuredContent);
+        setMcpCart(null);
+        const payRes = await check_payment_status(
+          { orderId: orderRes.response.structuredContent.orderId },
+          handleMcpLog
+        );
         if (payRes.response.success) {
           setPaymentData(payRes.response.structuredContent);
         }
-        await pollTrackingSafely(found.orderId);
-      } else {
-        setOrderNotice("Order not found. Safe to try again");
+        await pollTrackingSafely(orderRes.response.structuredContent.orderId);
+        await get_food_orders({ addressId, activeOnly: true }, handleMcpLog);
       }
+    } finally {
+      isPlacingOrderRef.current = false;
       setIsLoadingMcp(false);
-      return;
     }
-
-    if (orderRes.response.success) {
-      setPlacedOrder(orderRes.response.structuredContent);
-      setMcpCart(null);
-      const payRes = await check_payment_status(
-        { orderId: orderRes.response.structuredContent.orderId },
-        handleMcpLog
-      );
-      if (payRes.response.success) {
-        setPaymentData(payRes.response.structuredContent);
-      }
-      await pollTrackingSafely(orderRes.response.structuredContent.orderId);
-      await get_food_orders({ addressId, activeOnly: true }, handleMcpLog);
-    }
-    setIsLoadingMcp(false);
   };
 
-  const handleMarkMemberPaid = async (memberId: string) => {
+  const handleMarkMemberPaid = async (
+    memberId: string,
+    nextStatus: OrderPaymentStatus = "PAID"
+  ) => {
     if (!placedOrder) return;
     setIsLoadingMcp(true);
     const payRes = await check_payment_status(
-      { orderId: placedOrder.orderId, memberId },
+      { orderId: placedOrder.orderId, memberId, nextStatus },
       handleMcpLog
     );
     setIsLoadingMcp(false);
@@ -728,7 +905,7 @@ export default function Home() {
         type: "PAYMENT_UPDATED",
         squadCode,
         memberId,
-        status: "PAID",
+        status: nextStatus,
         timestamp: new Date().toISOString(),
       });
     }
@@ -769,7 +946,7 @@ export default function Home() {
   }, [trackCooldownSecs]);
 
   useEffect(() => {
-    if (!placedOrder || trackingData?.stage === "DELIVERED_TO_GATE") return;
+    if (!placedOrder || trackingData?.stage === "COLLECTED") return;
     const timer = setInterval(() => {
       void pollTrackingSafely(placedOrder.orderId);
     }, POLL_MS + 500);
@@ -884,24 +1061,30 @@ export default function Home() {
         </div>
       </nav>
 
-      <div className="w-full max-w-md md:max-w-3xl lg:max-w-[1380px] mx-auto md:px-6 md:py-5 lg:px-8 lg:py-5 lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start">
+      <div
+        className={`w-full max-w-md md:max-w-3xl mx-auto md:px-6 md:py-5 lg:px-8 lg:py-5 ${
+          isDemoMode ? "lg:max-w-[1380px] lg:grid lg:grid-cols-12 lg:gap-6 lg:items-start" : "lg:max-w-3xl"
+        }`}
+      >
         {/* Main Column */}
         <div
-          className={`lg:col-span-8 min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
+          className={`${isDemoMode ? "lg:col-span-8" : ""} min-w-0 shadow-xl flex flex-col min-h-screen md:min-h-0 md:rounded-2xl md:overflow-hidden ${
             midnightMode
               ? "bg-zinc-900 text-zinc-100 border border-zinc-800"
               : "bg-white text-zinc-900"
           }`}
         >
-          <header className="bg-[#C2410C] text-white px-3.5 sm:px-5 py-2.5 sm:py-3.5 shadow-sm">
+          <header className="bg-[#C2410C] text-white px-3.5 sm:px-5 py-3 sm:py-3.5 shadow-sm">
             <div className="flex items-center justify-between gap-2">
               <div className="min-w-0 flex items-center gap-2">
                 <h1 className="text-lg sm:text-xl font-bold tracking-tight truncate">
                   Hostel Squad
                 </h1>
-                <span className="hidden sm:inline-block rounded-full bg-black/20 px-2 py-0.5 text-xs font-semibold text-orange-100">
-                  {MCP_SIMULATION_LABEL}
-                </span>
+                {isDemoMode && (
+                  <span className="hidden sm:inline-block rounded-full bg-black/20 px-2 py-0.5 text-xs font-semibold text-orange-100">
+                    {MCP_SIMULATION_LABEL}
+                  </span>
+                )}
               </div>
 
               <div className="flex items-center gap-1.5 shrink-0">
@@ -916,53 +1099,67 @@ export default function Home() {
                 )}
                 <button
                   type="button"
+                  onClick={() => setDemoModeOverride((prev) => !(prev ?? isUrlDemo))}
+                  aria-pressed={isDemoMode}
+                  className={`min-h-[44px] rounded-full px-2.5 text-xs font-bold cursor-pointer transition-colors whitespace-nowrap ${
+                    isDemoMode
+                      ? "bg-white text-[#9A3412]"
+                      : "bg-black/20 text-white hover:bg-black/30"
+                  }`}
+                >
+                  {isDemoMode ? "Demo: ON" : "Demo Mode"}
+                </button>
+                <button
+                  type="button"
                   onClick={() => setMidnightMode((m) => !m)}
                   aria-pressed={midnightMode}
-                  aria-label="Toggle Midnight Mode (Beyond MCP)"
-                  title="Midnight Mode (9 PM+) · Beyond MCP"
-                  className={`min-h-[44px] min-w-[44px] rounded-full px-2.5 text-xs font-bold cursor-pointer transition-colors shrink-0 inline-flex items-center justify-center gap-1 ${
+                  aria-label="Toggle Midnight Mode"
+                  title="Midnight Mode"
+                  className={`min-h-[44px] min-w-[44px] rounded-full px-2.5 text-xs font-bold cursor-pointer transition-colors shrink-0 inline-flex items-center justify-center ${
                     midnightMode
                       ? "bg-zinc-950 text-amber-300 border border-amber-400/50"
                       : "bg-black/20 text-white hover:bg-black/30"
                   }`}
                 >
                   <span aria-hidden="true">🌙</span>
-                  <span className="hidden sm:inline">Beyond MCP</span>
                 </button>
               </div>
             </div>
 
-            {/* Top-Level View Switcher: Student App | Ops View */}
-            <div className="mt-1.5 grid grid-cols-2 gap-1 rounded-xl bg-black/20 p-1">
-              <button
-                type="button"
-                onClick={() => setActiveView("student")}
-                className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                  activeView === "student"
-                    ? "bg-white text-[#9A3412] shadow-xs"
-                    : "text-white hover:bg-white/10"
-                }`}
-              >
-                Student App
-              </button>
-              <button
-                type="button"
-                onClick={() => setActiveView("ops")}
-                className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
-                  activeView === "ops"
-                    ? "bg-white text-[#9A3412] shadow-xs"
-                    : "text-white hover:bg-white/10"
-                }`}
-              >
-                Ops View
-              </button>
-            </div>
+            {/* Optional Ops View Switcher in Demo Mode */}
+            {isDemoMode && (
+              <div className="mt-2 grid grid-cols-2 gap-1 rounded-xl bg-black/20 p-1">
+                <button
+                  type="button"
+                  onClick={() => setActiveView("student")}
+                  className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                    activeView === "student"
+                      ? "bg-white text-[#9A3412] shadow-xs"
+                      : "text-white hover:bg-white/10"
+                  }`}
+                >
+                  Student App
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setActiveView("ops")}
+                  className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer transition-colors ${
+                    activeView === "ops"
+                      ? "bg-white text-[#9A3412] shadow-xs"
+                      : "text-white hover:bg-white/10"
+                  }`}
+                >
+                  Ops View
+                </button>
+              </div>
+            )}
 
-            {/* Slim Stepper showing only the current step's name */}
-            {activeView === "student" && (
+            {/* Simple Progress Indicator */}
+            {(!isDemoMode || activeView === "student") && (
               <div className="mt-2 flex items-center gap-3">
                 <span className="text-xs font-bold text-white whitespace-nowrap">
-                  Step {currentStep} of {STEPS.length} · {activeStepMeta.label.replace(/^\d+\.\s*/, "")}
+                  Step {currentStep} of {STEPS.length} ·{" "}
+                  {activeStepMeta.label.replace(/^\d+\.\s*/, "")}
                 </span>
                 <div className="h-1.5 flex-1 rounded-full bg-white/25 overflow-hidden">
                   <div
@@ -979,7 +1176,7 @@ export default function Home() {
             )}
           </header>
 
-          {activeView === "ops" ? (
+          {isDemoMode && activeView === "ops" ? (
             <div className="ops-surface">
               <SwiggyOpsView />
             </div>
@@ -997,11 +1194,34 @@ export default function Home() {
 
               {currentStep === 1 && (
                 <Step1SquadSetup
+                  demoMode={isDemoMode}
                   livingSetup={livingSetup}
                   onSwitchLivingSetup={handleSwitchLivingSetup}
                   addressId={addressId}
-                  onSelectAddress={setAddressId}
+                  onSelectAddress={(nextAddressId) => {
+                    setAddressId(nextAddressId);
+                    setJoinedPoolIds({});
+                    setCustomPoolStarted(false);
+                  }}
                   selectedAddress={selectedAddress}
+                  campusPickupHours={currentCampusPickupHours}
+                  onChangeCampusPickupHours={(campusName, hours) =>
+                    setPickupHoursByCampus((prev) => ({ ...prev, [campusName]: hours }))
+                  }
+                  pickupWindow={pickupWindow}
+                  onSelectPickupWindow={(nextWin) => {
+                    setPickupWindow(nextWin);
+                    setJoinedPoolIds({});
+                    setCustomPoolStarted(false);
+                  }}
+                  compatiblePools={compatibleHomePools}
+                  poolCountdowns={poolCountdowns}
+                  joinedPoolIds={joinedPoolIds}
+                  onJoinPoolFromHome={(pool) => void handleJoinPoolFromHome(pool)}
+                  onStartPoolFromHome={(restaurant) => void handleStartPoolFromHome(restaurant)}
+                  onOrderIndependentlyFromHome={(restaurant) =>
+                    void handleOrderIndependentlyFromHome(restaurant)
+                  }
                   inviteUrl={inviteUrl}
                   squadCode={squadCode}
                   copiedLink={copiedLink}
@@ -1039,9 +1259,12 @@ export default function Home() {
 
               {currentStep === 3 && (
                 <Step3WingPool
+                  demoMode={isDemoMode}
                   selectedRestaurantId={selectedRestaurant.id}
                   selectedRestaurantName={selectedRestaurant.name}
                   currentWing={wing}
+                  addressId={addressId}
+                  pickupWindow={pickupWindow}
                   selectedPoolId={activePool?.poolId ?? ""}
                   secondsLeft={activePoolSecondsLeft}
                   isPoolClosed={isPoolClosed}
@@ -1058,6 +1281,7 @@ export default function Home() {
 
               {currentStep === 4 && (
                 <Step4CheckoutTracking
+                  demoMode={isDemoMode}
                   placedOrder={placedOrder}
                   itemTotal={squadSplit.itemTotal}
                   totalFees={squadSplit.totalFees}
@@ -1067,24 +1291,69 @@ export default function Home() {
                   appliedCouponCode={appliedCouponCode}
                   onApplyCoupon={handleApplyCoupon}
                   dropZoneLabel={selectedAddress.label}
+                  requestedPickupLabel={requestedPickupLabel}
+                  estimatedArrivalLabel={baseEtaText}
+                  hostMemberId={members[0]?.id ?? ""}
+                  onRemovePayer={(id) => void handleRemovePayer(id)}
+                  totalsChangedNeedsReview={totalsChangedNeedsReview}
+                  frozenReviewTotal={frozenReviewTotal}
+                  restaurantUnavailable={restaurantUnavailable}
+                  onToggleRestaurantUnavailable={() =>
+                    setRestaurantUnavailable((u) => !u)
+                  }
+                  onChooseAnotherRestaurant={() => {
+                    setRestaurantUnavailable(false);
+                    setCurrentStep(1);
+                  }}
+                  onCancelOrder={handleCancelOrRecoverOrder}
+                  onStartAnotherPool={handleStartAnotherPool}
+                  onOrderIndependently={handleOrderIndependentlyRecover}
                   splitMode={splitMode}
-                  onChangeSplitMode={setSplitMode}
+                  onChangeSplitMode={(mode) => {
+                    setSplitMode(mode);
+                    setFrozenReviewTotal(null);
+                    setConfirmedByHost(false);
+                  }}
                   memberShares={memberShares}
                   confirmedByHost={confirmedByHost}
-                  onToggleConfirmedByHost={setConfirmedByHost}
+                  onToggleConfirmedByHost={(checked) => {
+                    setConfirmedByHost(checked);
+                    if (checked) {
+                      setFrozenReviewTotal(squadTotalOrder);
+                      setTotalsChangedNeedsReview(false);
+                    } else {
+                      setFrozenReviewTotal(null);
+                    }
+                  }}
                   hostUpiHandle={hostUpiHandle}
                   onChangeHostUpiHandle={setHostUpiHandle}
                   timeoutOrderExists={timeoutOrderExists}
                   onChangeTimeoutOrderExists={setTimeoutOrderExists}
                   orderNotice={orderNotice}
-                  canPlaceOrder={sharedCart.length > 0 && mcpCart !== null}
+                  canPlaceOrder={
+                    sharedCart.length > 0 && mcpCart !== null && !restaurantUnavailable
+                  }
                   isLoadingMcp={isLoadingMcp}
                   onPlaceSquadOrder={() => void handlePlaceSquadOrder(false)}
                   onSimulateTimeoutOrder={() => void handlePlaceSquadOrder(true)}
                   paymentData={paymentData}
                   onMarkMemberPaid={handleMarkMemberPaid}
                   gateRunner={gateRunner}
-                  onRotateGateRunner={() => setGateRotation((r) => r + 1)}
+                  gateRunnerMode={gateRunnerMode}
+                  onChangeGateRunnerMode={setGateRunnerMode}
+                  availableRepresentatives={allPayers}
+                  onConfirmReassignRepresentative={(memberId) => {
+                    const idx = allPayers.findIndex((p) => p.id === memberId);
+                    if (idx >= 0) {
+                      setGateRunnerMode("volunteer");
+                      setGateRotation(idx);
+                    }
+                  }}
+                  gateInstructions={selectedAddress.pickupInstructions}
+                  campusPickupHours={currentCampusPickupHours}
+                  gateDelayMins={gateDelayMins}
+                  onToggleGateDelay={() => setGateDelayMins((d) => (d > 0 ? 0 : 10))}
+                  labelledMeals={sharedCart}
                   onRefreshTracking={handleRefreshTracking}
                   onFastForwardTracking={handleFastForwardTracking}
                   onReplayTracking={handleReplayTracking}
@@ -1125,7 +1394,7 @@ export default function Home() {
                 </p>
               )}
 
-              <div className="mt-auto pt-2 flex items-center justify-between gap-3">
+              <div className="sticky bottom-2 z-10 mt-auto pt-2 flex items-center justify-between gap-3 bg-inherit pb-1">
                 <button
                   type="button"
                   onClick={() => setCurrentStep((s) => Math.max(1, s - 1))}
@@ -1146,19 +1415,23 @@ export default function Home() {
             </main>
           )}
 
-          <MobileMcpInspectorDrawer
-            logs={mcpLogs}
-            open={inspectorOpen}
-            onToggle={() => setInspectorOpen((o) => !o)}
-          />
+          {isDemoMode && (
+            <MobileMcpInspectorDrawer
+              logs={mcpLogs}
+              open={inspectorOpen}
+              onToggle={() => setInspectorOpen((o) => !o)}
+            />
+          )}
         </div>
 
-        {/* Desktop Side Panel (lg+) */}
-        <aside className="hidden lg:block lg:col-span-4 min-w-0">
-          <div className="lg:sticky lg:top-16">
-            <DesktopMcpInspectorPanel logs={mcpLogs} onClear={() => setMcpLogs([])} />
-          </div>
-        </aside>
+        {/* Desktop Side Panel (lg+, Demo Mode only) */}
+        {isDemoMode && (
+          <aside className="hidden lg:block lg:col-span-4 min-w-0">
+            <div className="lg:sticky lg:top-16">
+              <DesktopMcpInspectorPanel logs={mcpLogs} onClear={() => setMcpLogs([])} />
+            </div>
+          </aside>
+        )}
       </div>
     </div>
   );

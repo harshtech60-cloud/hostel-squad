@@ -22,6 +22,8 @@ export interface ComputeSplitInput {
 export interface SplitShare {
   payer: SplitPayer;
   itemsTotal: number;
+  deliveryFeeShare: number;
+  platformFeeShare: number;
   feeShare: number;
   discountShare: number;
   amount: number;
@@ -120,8 +122,11 @@ export function computeSplit({
     };
   }
 
-  const exactFees = activePayers.map(() => totalFees / n);
-  const feeShares = distributeByLargestRemainder(exactFees, totalFees);
+  const exactDeliveryFees = activePayers.map(() => safeDeliveryFee / n);
+  const deliveryFeeShares = distributeByLargestRemainder(exactDeliveryFees, safeDeliveryFee);
+
+  const exactPlatformFees = activePayers.map(() => safePlatformFee / n);
+  const platformFeeShares = distributeByLargestRemainder(exactPlatformFees, safePlatformFee);
 
   const exactDiscounts = activePayers.map(() => safeDiscount / n);
   const discountShares = distributeByLargestRemainder(exactDiscounts, safeDiscount);
@@ -138,7 +143,9 @@ export function computeSplit({
   const shares: SplitShare[] = activePayers.map((payer, idx) => ({
     payer,
     itemsTotal: itemsByMember.get(payer.id) ?? 0,
-    feeShare: feeShares[idx],
+    deliveryFeeShare: deliveryFeeShares[idx],
+    platformFeeShare: platformFeeShares[idx],
+    feeShare: deliveryFeeShares[idx] + platformFeeShares[idx],
     discountShare: discountShares[idx],
     amount: finalAmounts[idx],
   }));

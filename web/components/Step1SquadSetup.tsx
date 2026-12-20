@@ -4,15 +4,28 @@ import { useState } from "react";
 import { EvidenceChip } from "@/components/EvidenceChip";
 import { SquadQrCode } from "@/components/SquadQrCode";
 import {
+  CAMPUS_RESTAURANTS,
+  PICKUP_WINDOWS,
   VERIFIED_GATE_ADDRESSES,
+  calculateSoloVsSquad,
+  isSlotWithinPickupHours,
   type BlendScoreResult,
   type DietPreference,
   type LivingSetup,
   type MemberPreferences,
   type MoodTag,
+  type PickupWindow,
   type SwiggyRestaurant,
   type VerifiedAddress,
+  type WingPool,
 } from "@/lib/swiggyMcpMock";
+
+function formatPoolTimer(seconds: number): string {
+  const safe = Math.max(0, Math.floor(seconds));
+  const mins = Math.floor(safe / 60);
+  const secs = safe % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
 
 const DIET_OPTIONS: readonly { id: DietPreference; label: string }[] = [
   { id: "veg", label: "Veg" },
@@ -28,11 +41,22 @@ const MOOD_OPTIONS: readonly { id: MoodTag; label: string }[] = [
 ] as const;
 
 interface Step1SquadSetupProps {
+  demoMode: boolean;
   livingSetup: LivingSetup;
   onSwitchLivingSetup: (setup: LivingSetup) => void;
   addressId: string;
   onSelectAddress: (addressId: string) => void;
   selectedAddress: VerifiedAddress;
+  campusPickupHours: string;
+  onChangeCampusPickupHours: (campusName: string, hours: string) => void;
+  pickupWindow: PickupWindow;
+  onSelectPickupWindow: (window: PickupWindow) => void;
+  compatiblePools: WingPool[];
+  poolCountdowns: Record<string, number>;
+  joinedPoolIds: Record<string, boolean>;
+  onJoinPoolFromHome: (pool: WingPool) => void;
+  onStartPoolFromHome: (restaurant: SwiggyRestaurant) => void;
+  onOrderIndependentlyFromHome: (restaurant: SwiggyRestaurant) => void;
   inviteUrl: string;
   squadCode: string;
   copiedLink: boolean;
@@ -50,11 +74,22 @@ interface Step1SquadSetupProps {
 }
 
 export function Step1SquadSetup({
+  demoMode,
   livingSetup,
   onSwitchLivingSetup,
   addressId,
   onSelectAddress,
   selectedAddress,
+  campusPickupHours,
+  onChangeCampusPickupHours,
+  pickupWindow,
+  onSelectPickupWindow,
+  compatiblePools,
+  poolCountdowns,
+  joinedPoolIds,
+  onJoinPoolFromHome,
+  onStartPoolFromHome,
+  onOrderIndependentlyFromHome,
   inviteUrl,
   squadCode,
   copiedLink,
@@ -74,10 +109,12 @@ export function Step1SquadSetup({
     <div className="flex flex-col gap-3 sm:gap-4">
       {/* 1. Living Setup + Verified Gate Drop Zone + QR Invite */}
       <section className="rounded-2xl border border-orange-200 bg-orange-50/90 p-3 sm:p-4 space-y-3 sm:space-y-4 text-zinc-900">
-        <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-0.5">
-          <EvidenceChip id="groupOften" />
-          <EvidenceChip id="pgFlat" />
-        </div>
+        {demoMode && (
+          <div className="flex items-center gap-1.5 overflow-x-auto whitespace-nowrap pb-0.5">
+            <EvidenceChip id="groupOften" />
+            <EvidenceChip id="pgFlat" />
+          </div>
+        )}
         <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-white p-1.5 border border-orange-200">
           <button
             type="button"
@@ -132,6 +169,65 @@ export function Step1SquadSetup({
               </button>
             ))}
           </div>
+
+          {/* Campus Gate Pickup Instructions & Configurable Hours */}
+          <div className="rounded-xl border border-orange-200 bg-white p-3 space-y-2">
+            <div className="flex items-center justify-between gap-2 flex-wrap">
+              <span className="text-xs font-bold uppercase text-[#9A3412]">
+                Campus Gate Pickup · {selectedAddress.campusName}
+              </span>
+              <span className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-xs font-semibold text-zinc-700">
+                Gate-only delivery
+              </span>
+            </div>
+            <p className="text-xs text-zinc-700">{selectedAddress.pickupInstructions}</p>
+            <div className="flex items-center justify-between gap-2 flex-wrap pt-1">
+              <label
+                htmlFor="campus-pickup-hours"
+                className="text-xs font-semibold text-zinc-800 shrink-0"
+              >
+                Approved Pickup Hours:
+              </label>
+              <input
+                id="campus-pickup-hours"
+                type="text"
+                value={campusPickupHours}
+                onChange={(e) =>
+                  onChangeCampusPickupHours(selectedAddress.campusName, e.target.value)
+                }
+                className="min-h-[44px] flex-1 min-w-[180px] rounded-lg border border-zinc-200 bg-zinc-50 px-2.5 text-xs font-semibold text-zinc-900"
+              />
+            </div>
+          </div>
+        </div>
+
+        {/* Campus Pickup Slot Selector */}
+        <div className="space-y-1.5">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-semibold text-zinc-800">Campus Pickup Slot</span>
+            <span className="text-xs text-zinc-600">Matches overlapping windows</span>
+          </div>
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-1.5 rounded-xl bg-white p-1 border border-orange-200">
+            {PICKUP_WINDOWS.map((win) => {
+              const withinHours = isSlotWithinPickupHours(win.id, campusPickupHours);
+              return (
+                <button
+                  key={win.id}
+                  type="button"
+                  disabled={!withinHours}
+                  onClick={() => onSelectPickupWindow(win.id)}
+                  className={`min-h-[44px] rounded-lg px-2 text-xs font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                    pickupWindow === win.id
+                      ? "bg-[#C2410C] text-white cursor-pointer"
+                      : "text-zinc-700 hover:bg-orange-50 cursor-pointer"
+                  }`}
+                >
+                  <div>{win.label}</div>
+                  {!withinHours && <div className="text-xs font-normal">Outside hours</div>}
+                </button>
+              );
+            })}
+          </div>
         </div>
 
         {/* Real QR Invite Card */}
@@ -172,6 +268,139 @@ export function Step1SquadSetup({
             </p>
           </div>
         </div>
+      </section>
+
+      {/* Nearby Pool Discovery (Before Building a Cart) */}
+      <section className="rounded-2xl border border-orange-200 bg-white text-zinc-900 p-3 sm:p-4 space-y-3">
+        <div className="flex items-center justify-between gap-2 flex-wrap">
+          <div>
+            <h3 className="text-sm font-bold text-zinc-900">Nearby Compatible Pools</h3>
+            <p className="text-xs text-zinc-600">
+              Matched to {selectedAddress.label} •{" "}
+              {PICKUP_WINDOWS.find((w) => w.id === pickupWindow)?.label}
+            </p>
+          </div>
+          <button
+            type="button"
+            onClick={() =>
+              onStartPoolFromHome(
+                CAMPUS_RESTAURANTS.find((r) => r.id === selectedRestaurantId) ??
+                  CAMPUS_RESTAURANTS[0]
+              )
+            }
+            className="min-h-[44px] rounded-xl border border-[#C2410C] bg-white px-3 text-xs font-bold text-[#9A3412] hover:bg-orange-50 cursor-pointer shrink-0"
+          >
+            + Start Pool
+          </button>
+        </div>
+
+        {compatiblePools.length === 0 ? (
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 space-y-2.5">
+            <p className="text-xs font-semibold text-zinc-800">
+              No open pools match this gate and pickup time. Start a new pool or order
+              independently with your squad.
+            </p>
+            <div className="flex flex-wrap gap-2">
+              <button
+                type="button"
+                onClick={() =>
+                  onStartPoolFromHome(
+                    CAMPUS_RESTAURANTS.find((r) => r.id === selectedRestaurantId) ??
+                      CAMPUS_RESTAURANTS[0]
+                  )
+                }
+                className="min-h-[44px] rounded-xl bg-[#C2410C] px-3.5 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
+              >
+                Start Pool
+              </button>
+              <button
+                type="button"
+                onClick={() =>
+                  onOrderIndependentlyFromHome(
+                    CAMPUS_RESTAURANTS.find((r) => r.id === selectedRestaurantId) ??
+                      CAMPUS_RESTAURANTS[0]
+                  )
+                }
+                className="min-h-[44px] rounded-xl border border-zinc-300 bg-white px-3.5 text-xs font-bold text-zinc-800 hover:bg-zinc-100 cursor-pointer"
+              >
+                Order Independently (Squad Only)
+              </button>
+            </div>
+          </div>
+        ) : (
+          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+            {compatiblePools.map((pool) => {
+              const secs = Math.max(0, poolCountdowns[pool.poolId] ?? pool.closesAtSeconds);
+              const isClosed = secs <= 0;
+              const isJoined = Boolean(joinedPoolIds[pool.poolId]);
+              const totalPayers = members.length + pool.joinedMembers.length;
+              const estSplit = calculateSoloVsSquad(
+                0,
+                pool.deliveryFee,
+                pool.platformFee,
+                totalPayers
+              );
+              const pickupMeta = PICKUP_WINDOWS.find((w) => w.id === pool.pickupWindow);
+              const pickupLabel = pickupMeta?.rangeLabel ?? "Next 20–30 mins";
+              const restaurantMeta = CAMPUS_RESTAURANTS.find((r) => r.id === pool.restaurantId);
+
+              return (
+                <div
+                  key={pool.poolId}
+                  className={`rounded-xl border p-3 flex flex-col justify-between gap-2.5 ${
+                    isJoined
+                      ? "border-emerald-400 bg-emerald-50/40"
+                      : "border-zinc-200 bg-zinc-50"
+                  }`}
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-start justify-between gap-2">
+                      <h4 className="text-xs font-bold text-zinc-900">{pool.restaurantName}</h4>
+                      <span
+                        className={`rounded-full px-2 py-0.5 text-xs font-bold shrink-0 ${
+                          isClosed
+                            ? "bg-red-100 text-red-900 border border-red-200"
+                            : "bg-orange-100 text-[#9A3412] border border-orange-200 font-mono"
+                        }`}
+                      >
+                        {isClosed ? "Pool closed" : `Closes in ${formatPoolTimer(secs)}`}
+                      </span>
+                    </div>
+                    <p className="text-xs text-zinc-600">{pool.wing}</p>
+                    <p className="text-xs text-zinc-700">
+                      <span className="font-semibold">Requested Pickup:</span> {pickupLabel}
+                    </p>
+                    <p className="text-xs text-zinc-700">
+                      <span className="font-semibold">Estimated Arrival:</span>{" "}
+                      {restaurantMeta?.sla.slaString ?? "20–25 MINS"}
+                    </p>
+                    <p className="text-xs font-semibold text-zinc-800">
+                      {pool.joinedMembers.length} in pool + {members.length} squad = {totalPayers}{" "}
+                      payers
+                    </p>
+                    <p className="text-xs text-emerald-800 font-bold">
+                      Est. fee ₹{estSplit.squadShareOfFees}/person · You save ₹
+                      {estSplit.totalSaved} per person
+                    </p>
+                  </div>
+
+                  <button
+                    type="button"
+                    disabled={isClosed}
+                    onClick={() => onJoinPoolFromHome(pool)}
+                    className={`w-full min-h-[44px] rounded-xl text-xs font-bold transition-colors disabled:opacity-40 disabled:cursor-not-allowed ${
+                      isJoined
+                        ? "bg-emerald-700 text-white hover:bg-emerald-800 cursor-pointer"
+                        : "bg-[#C2410C] text-white hover:bg-[#9A3412] cursor-pointer"
+                    }`}
+                  >
+                    {isJoined ? "Joined Pool • Open Cart →" : "Join Pool & Build Cart →"}
+                  </button>
+                </div>
+              );
+            })}
+          </div>
+        )}
       </section>
 
       {/* 2. Squad Member Preferences — Collapsed Accordion by Default */}

@@ -1,13 +1,14 @@
 "use client";
 
 import { EvidenceChip } from "@/components/EvidenceChip";
-import { Step4LiveTracker } from "@/components/Step4LiveTracker";
+import { Step4LiveTracker, type LabelledMealItem } from "@/components/Step4LiveTracker";
 import type {
   CheckPaymentStatusData,
   DuesEntry,
   FoodCoupon,
   GateRunnerAssignment,
   ImpactReceipt,
+  OrderPaymentStatus,
   PlaceFoodOrderData,
   SquadSplitPayer,
   TrackFoodOrderData,
@@ -15,10 +16,15 @@ import type {
 
 interface MemberShareItem {
   member: SquadSplitPayer;
+  itemsTotal: number;
+  deliveryFeeShare: number;
+  platformFeeShare: number;
+  discountShare: number;
   amount: number;
 }
 
 interface Step4CheckoutTrackingProps {
+  demoMode: boolean;
   placedOrder: PlaceFoodOrderData | null;
   itemTotal: number;
   totalFees: number;
@@ -28,6 +34,18 @@ interface Step4CheckoutTrackingProps {
   appliedCouponCode: string | null;
   onApplyCoupon: (code: string) => void;
   dropZoneLabel: string;
+  requestedPickupLabel: string;
+  estimatedArrivalLabel: string;
+  hostMemberId: string;
+  onRemovePayer: (memberId: string) => void;
+  totalsChangedNeedsReview: boolean;
+  frozenReviewTotal: number | null;
+  restaurantUnavailable: boolean;
+  onToggleRestaurantUnavailable: () => void;
+  onChooseAnotherRestaurant: () => void;
+  onCancelOrder: () => void;
+  onStartAnotherPool: () => void;
+  onOrderIndependently: () => void;
   splitMode: "equal" | "itemized";
   onChangeSplitMode: (mode: "equal" | "itemized") => void;
   memberShares: MemberShareItem[];
@@ -43,9 +61,17 @@ interface Step4CheckoutTrackingProps {
   onPlaceSquadOrder: () => void;
   onSimulateTimeoutOrder: () => void;
   paymentData: CheckPaymentStatusData | null;
-  onMarkMemberPaid: (memberId: string) => void;
+  onMarkMemberPaid: (memberId: string, nextStatus?: OrderPaymentStatus) => void;
   gateRunner: GateRunnerAssignment;
-  onRotateGateRunner: () => void;
+  gateRunnerMode: "volunteer" | "self_collect";
+  onChangeGateRunnerMode: (mode: "volunteer" | "self_collect") => void;
+  availableRepresentatives: SquadSplitPayer[];
+  onConfirmReassignRepresentative: (memberId: string) => void;
+  gateInstructions: string;
+  campusPickupHours: string;
+  gateDelayMins: number;
+  onToggleGateDelay: () => void;
+  labelledMeals: LabelledMealItem[];
   onRefreshTracking: () => void;
   onFastForwardTracking: () => void;
   onReplayTracking: () => void;
@@ -61,6 +87,7 @@ interface Step4CheckoutTrackingProps {
 }
 
 export function Step4CheckoutTracking({
+  demoMode,
   placedOrder,
   itemTotal,
   totalFees,
@@ -70,6 +97,18 @@ export function Step4CheckoutTracking({
   appliedCouponCode,
   onApplyCoupon,
   dropZoneLabel,
+  requestedPickupLabel,
+  estimatedArrivalLabel,
+  hostMemberId,
+  onRemovePayer,
+  totalsChangedNeedsReview,
+  frozenReviewTotal,
+  restaurantUnavailable,
+  onToggleRestaurantUnavailable,
+  onChooseAnotherRestaurant,
+  onCancelOrder,
+  onStartAnotherPool,
+  onOrderIndependently,
   splitMode,
   onChangeSplitMode,
   memberShares,
@@ -87,7 +126,15 @@ export function Step4CheckoutTracking({
   paymentData,
   onMarkMemberPaid,
   gateRunner,
-  onRotateGateRunner,
+  gateRunnerMode,
+  onChangeGateRunnerMode,
+  availableRepresentatives,
+  onConfirmReassignRepresentative,
+  gateInstructions,
+  campusPickupHours,
+  gateDelayMins,
+  onToggleGateDelay,
+  labelledMeals,
   onRefreshTracking,
   onFastForwardTracking,
   onReplayTracking,
@@ -107,16 +154,18 @@ export function Step4CheckoutTracking({
         <section className="rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
           <div className="flex items-center justify-between gap-2 flex-wrap">
             <h3 className="text-sm font-bold text-zinc-900">Auto-Split UPI Checkout</h3>
-            <span className="text-xs font-extrabold text-[#9A3412]">
-              Total: ₹{squadTotalOrder}
+            <span className="rounded-full bg-[#C2410C] px-3 py-1 text-sm font-extrabold text-white">
+              Final Total: ₹{squadTotalOrder}
             </span>
           </div>
-          <div className="flex flex-wrap gap-1.5">
-            <EvidenceChip id="paymentFriction" />
-            <EvidenceChip id="hostChases" />
-            <EvidenceChip id="waitFirst" />
-            <EvidenceChip id="wantAutoSplit" />
-          </div>
+          {demoMode && (
+            <div className="flex flex-wrap gap-1.5">
+              <EvidenceChip id="paymentFriction" />
+              <EvidenceChip id="hostChases" />
+              <EvidenceChip id="waitFirst" />
+              <EvidenceChip id="wantAutoSplit" />
+            </div>
+          )}
 
           <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-100 p-1.5">
             <button
@@ -141,6 +190,14 @@ export function Step4CheckoutTracking({
 
           <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 space-y-1 text-xs">
             <div className="flex items-center justify-between text-zinc-700">
+              <span>Requested Pickup</span>
+              <span className="font-semibold text-zinc-900">{requestedPickupLabel}</span>
+            </div>
+            <div className="flex items-center justify-between text-zinc-700">
+              <span>Estimated Arrival</span>
+              <span className="font-semibold text-zinc-900">{estimatedArrivalLabel}</span>
+            </div>
+            <div className="flex items-center justify-between text-zinc-700 border-t border-zinc-200 pt-1">
               <span>Items</span>
               <span>₹{itemTotal}</span>
             </div>
@@ -191,19 +248,90 @@ export function Step4CheckoutTracking({
           )}
 
           <div className="space-y-2">
-            {memberShares.map(({ member, amount }) => (
+            {memberShares.map((share) => (
               <div
-                key={member.id}
-                className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 flex items-center justify-between text-xs"
+                key={share.member.id}
+                className="rounded-xl border border-zinc-200 bg-zinc-50 px-3 py-2.5 flex items-center justify-between gap-2 text-xs"
               >
-                <div>
-                  <span className="font-bold text-zinc-900">{member.firstName}</span>
-                  <span className="text-zinc-600 ml-1.5">• {member.wing}</span>
+                <div className="min-w-0 space-y-0.5">
+                  <div>
+                    <span className="font-bold text-zinc-900">{share.member.firstName}</span>
+                    <span className="text-zinc-600 ml-1.5">• {share.member.wing}</span>
+                  </div>
+                  <p className="text-xs text-zinc-600">
+                    Items ₹{share.itemsTotal} · Delivery ₹{share.deliveryFeeShare} · Platform ₹
+                    {share.platformFeeShare}
+                    {share.discountShare > 0 ? ` · Discount -₹${share.discountShare}` : ""}
+                  </p>
                 </div>
-                <span className="font-extrabold text-zinc-900">₹{amount}</span>
+                <div className="flex items-center gap-2 shrink-0">
+                  <span className="text-sm font-extrabold text-zinc-900">₹{share.amount}</span>
+                  {share.member.id !== hostMemberId && (
+                    <button
+                      type="button"
+                      onClick={() => onRemovePayer(share.member.id)}
+                      className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-700 hover:bg-zinc-100 cursor-pointer"
+                    >
+                      Leave
+                    </button>
+                  )}
+                </div>
               </div>
             ))}
           </div>
+
+          {frozenReviewTotal !== null && !totalsChangedNeedsReview && (
+            <div
+              role="status"
+              className="rounded-xl border border-emerald-300 bg-emerald-50 px-3 py-2 text-xs font-bold text-emerald-950"
+            >
+              Reviewed &amp; Frozen Total: ₹{frozenReviewTotal} — Ready for simulated UPI order.
+            </div>
+          )}
+
+          {totalsChangedNeedsReview && (
+            <div
+              role="status"
+              className="rounded-xl border border-amber-300 bg-amber-50 px-3 py-2 text-xs font-bold text-amber-950"
+            >
+              Totals updated (coupon or membership changed) — please review the recalculated
+              shares and re-confirm below.
+            </div>
+          )}
+
+          {restaurantUnavailable && (
+            <div
+              role="status"
+              className="rounded-xl border border-red-300 bg-red-50 p-3 space-y-2 text-xs text-red-900"
+            >
+              <p className="font-bold">
+                Restaurant became unavailable. Choose a recovery action:
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  onClick={onChooseAnotherRestaurant}
+                  className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 font-bold text-white cursor-pointer"
+                >
+                  Choose Another Restaurant
+                </button>
+                <button
+                  type="button"
+                  onClick={onStartAnotherPool}
+                  className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 font-bold text-zinc-800 cursor-pointer"
+                >
+                  Start Another Pool
+                </button>
+                <button
+                  type="button"
+                  onClick={onOrderIndependently}
+                  className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 font-bold text-zinc-800 cursor-pointer"
+                >
+                  Order Independently
+                </button>
+              </div>
+            </div>
+          )}
 
           {/* Host UPI Handle */}
           <div>
@@ -245,35 +373,49 @@ export function Step4CheckoutTracking({
             </p>
           )}
 
-          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 space-y-2">
-            <span className="block text-xs font-semibold text-zinc-700">
-              Timeout Demo Mode
-            </span>
-            <div className="grid grid-cols-2 gap-1.5">
+          {demoMode && (
+            <div className="space-y-2">
               <button
                 type="button"
-                onClick={() => onChangeTimeoutOrderExists(true)}
-                className={`min-h-[44px] rounded-lg px-2 text-xs font-bold border cursor-pointer transition-colors ${
-                  timeoutOrderExists
-                    ? "bg-zinc-900 text-white border-zinc-900"
-                    : "bg-white text-zinc-700 border-zinc-200"
-                }`}
+                onClick={onToggleRestaurantUnavailable}
+                className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-semibold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
               >
-                timeout, order exists
+                {restaurantUnavailable
+                  ? "Restore Restaurant Availability"
+                  : "Simulate Restaurant Unavailable"}
               </button>
-              <button
-                type="button"
-                onClick={() => onChangeTimeoutOrderExists(false)}
-                className={`min-h-[44px] rounded-lg px-2 text-xs font-bold border cursor-pointer transition-colors ${
-                  !timeoutOrderExists
-                    ? "bg-zinc-900 text-white border-zinc-900"
-                    : "bg-white text-zinc-700 border-zinc-200"
-                }`}
-              >
-                timeout, order missing
-              </button>
+
+              <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-2.5 space-y-2">
+                <span className="block text-xs font-semibold text-zinc-700">
+                  Timeout Demo Mode
+                </span>
+                <div className="grid grid-cols-2 gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => onChangeTimeoutOrderExists(true)}
+                    className={`min-h-[44px] rounded-lg px-2 text-xs font-bold border cursor-pointer transition-colors ${
+                      timeoutOrderExists
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-white text-zinc-700 border-zinc-200"
+                    }`}
+                  >
+                    timeout, order exists
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => onChangeTimeoutOrderExists(false)}
+                    className={`min-h-[44px] rounded-lg px-2 text-xs font-bold border cursor-pointer transition-colors ${
+                      !timeoutOrderExists
+                        ? "bg-zinc-900 text-white border-zinc-900"
+                        : "bg-white text-zinc-700 border-zinc-200"
+                    }`}
+                  >
+                    timeout, order missing
+                  </button>
+                </div>
+              </div>
             </div>
-          </div>
+          )}
 
           <div className="flex flex-col sm:flex-row gap-2">
             <button
@@ -282,16 +424,18 @@ export function Step4CheckoutTracking({
               disabled={!confirmedByHost || !canPlaceOrder || isLoadingMcp}
               className="flex-1 min-h-[44px] rounded-xl bg-[#C2410C] py-3 px-4 text-sm font-bold text-white hover:bg-[#9A3412] disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
             >
-              {isLoadingMcp ? "Placing Order..." : "Place Squad Order via Food MCP"}
+              {isLoadingMcp ? "Placing Order..." : "Place Squad Order"}
             </button>
-            <button
-              type="button"
-              onClick={onSimulateTimeoutOrder}
-              disabled={!confirmedByHost || !canPlaceOrder || isLoadingMcp}
-              className="min-h-[44px] rounded-xl border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
-            >
-              Simulate Timeout
-            </button>
+            {demoMode && (
+              <button
+                type="button"
+                onClick={onSimulateTimeoutOrder}
+                disabled={!confirmedByHost || !canPlaceOrder || isLoadingMcp}
+                className="min-h-[44px] rounded-xl border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-700 hover:bg-zinc-50 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer transition-colors"
+              >
+                Simulate Timeout
+              </button>
+            )}
           </div>
         </section>
       ) : (
@@ -305,11 +449,20 @@ export function Step4CheckoutTracking({
             </p>
           )}
           <Step4LiveTracker
+          demoMode={demoMode}
           placedOrder={placedOrder}
           paymentData={paymentData}
           onMarkMemberPaid={onMarkMemberPaid}
           gateRunner={gateRunner}
-          onRotateGateRunner={onRotateGateRunner}
+          gateRunnerMode={gateRunnerMode}
+          onChangeGateRunnerMode={onChangeGateRunnerMode}
+          availableRepresentatives={availableRepresentatives}
+          onConfirmReassignRepresentative={onConfirmReassignRepresentative}
+          gateInstructions={gateInstructions}
+          campusPickupHours={campusPickupHours}
+          gateDelayMins={gateDelayMins}
+          onToggleGateDelay={onToggleGateDelay}
+          labelledMeals={labelledMeals}
           onRefreshTracking={onRefreshTracking}
           onFastForwardTracking={onFastForwardTracking}
           onReplayTracking={onReplayTracking}
@@ -321,6 +474,11 @@ export function Step4CheckoutTracking({
           duesOpen={duesOpen}
           onToggleDuesOpen={onToggleDuesOpen}
           onSimulateMissedSettle={onSimulateMissedSettle}
+          requestedPickupLabel={requestedPickupLabel}
+          estimatedArrivalLabel={estimatedArrivalLabel}
+          onCancelOrder={onCancelOrder}
+          onStartAnotherPool={onStartAnotherPool}
+          onOrderIndependently={onOrderIndependently}
           onSettleDue={onSettleDue}
         />
         </div>

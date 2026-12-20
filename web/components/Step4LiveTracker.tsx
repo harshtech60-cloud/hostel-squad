@@ -8,6 +8,8 @@ import {
   formatPaymentStatus,
   type CheckPaymentStatusData,
   type DeliveryTrackingStage,
+  type OrderPaymentStatus,
+  type SquadSplitPayer,
   DuesEntry,
   GateRunnerAssignment,
   ImpactReceipt,
@@ -15,26 +17,52 @@ import {
   TrackFoodOrderData,
 } from "@/lib/swiggyMcpMock";
 
+export interface LabelledMealItem {
+  memberId: string;
+  memberName: string;
+  menu_item_id: string;
+  name: string;
+  quantity: number;
+}
+
 const LIVE_TRACKER_STEPS = [
   "Confirmed",
-  "Kitchen Preparing",
-  "Out to Gate Drop Zone",
-  "Handed to Gate Runner",
+  "Preparing",
+  "On the Way",
+  "Arriving at Gate",
+  "Ready for Pickup",
+  "Collected",
 ] as const;
 
 const STAGE_TO_INDEX: Record<DeliveryTrackingStage, number> = {
   CONFIRMED: 0,
-  PREPARING_AT_RESTAURANT: 1,
-  OUT_FOR_DELIVERY: 2,
-  DELIVERED_TO_GATE: 3,
+  PREPARING: 1,
+  ON_THE_WAY: 2,
+  ARRIVING_AT_GATE: 3,
+  READY_FOR_PICKUP: 4,
+  COLLECTED: 5,
 };
 
 interface Step4LiveTrackerProps {
+  demoMode: boolean;
   placedOrder: PlaceFoodOrderData;
   paymentData: CheckPaymentStatusData | null;
-  onMarkMemberPaid: (memberId: string) => void;
+  onMarkMemberPaid: (memberId: string, nextStatus?: OrderPaymentStatus) => void;
   gateRunner: GateRunnerAssignment;
-  onRotateGateRunner: () => void;
+  gateRunnerMode: "volunteer" | "self_collect";
+  onChangeGateRunnerMode: (mode: "volunteer" | "self_collect") => void;
+  availableRepresentatives: SquadSplitPayer[];
+  onConfirmReassignRepresentative: (memberId: string) => void;
+  gateInstructions: string;
+  campusPickupHours: string;
+  gateDelayMins: number;
+  onToggleGateDelay: () => void;
+  labelledMeals: LabelledMealItem[];
+  requestedPickupLabel: string;
+  estimatedArrivalLabel: string;
+  onCancelOrder: () => void;
+  onStartAnotherPool: () => void;
+  onOrderIndependently: () => void;
   onRefreshTracking: () => void;
   onFastForwardTracking: () => void;
   onReplayTracking: () => void;
@@ -50,11 +78,25 @@ interface Step4LiveTrackerProps {
 }
 
 export function Step4LiveTracker({
+  demoMode,
   placedOrder,
   paymentData,
   onMarkMemberPaid,
   gateRunner,
-  onRotateGateRunner,
+  gateRunnerMode,
+  onChangeGateRunnerMode,
+  availableRepresentatives,
+  onConfirmReassignRepresentative,
+  gateInstructions,
+  campusPickupHours,
+  gateDelayMins,
+  onToggleGateDelay,
+  labelledMeals,
+  requestedPickupLabel,
+  estimatedArrivalLabel,
+  onCancelOrder,
+  onStartAnotherPool,
+  onOrderIndependently,
   onRefreshTracking,
   onFastForwardTracking,
   onReplayTracking,
@@ -69,11 +111,21 @@ export function Step4LiveTracker({
   onSettleDue,
 }: Step4LiveTrackerProps) {
   const [replayCount, setReplayCount] = useState<number>(0);
+  const [reassignOpen, setReassignOpen] = useState<boolean>(false);
+  const [pendingRepId, setPendingRepId] = useState<string>(
+    availableRepresentatives[0]?.id ?? ""
+  );
+  const [repUnavailableNotice, setRepUnavailableNotice] = useState<boolean>(false);
+  const [simulatedFailedPayment, setSimulatedFailedPayment] = useState<boolean>(false);
   const animatedSaved = useCountUp(impactReceipt.rupeesSaved, 600);
 
   const trackerStage = trackingData ? STAGE_TO_INDEX[trackingData.stage] : 0;
-  const isDeliveredToGate = trackingData?.stage === "DELIVERED_TO_GATE";
+  const isFinalStage = trackingData?.stage === "COLLECTED";
+  const isReadyOrArriving =
+    trackingData?.stage === "ARRIVING_AT_GATE" ||
+    trackingData?.stage === "READY_FOR_PICKUP";
   const isCooldownActive = trackCooldownSecs > 0;
+  const displayEta = (trackingData?.etaMinutes ?? 16) + gateDelayMins;
 
   const handleReplayTracker = () => {
     if (isCooldownActive) return;
@@ -86,7 +138,7 @@ export function Step4LiveTracker({
       {/* Left Column: Tool-Driven Live Tracker + UPI Payment Status */}
       <div className="lg:col-span-6 space-y-4">
       <section className="relative overflow-hidden rounded-2xl border border-orange-200 bg-white text-zinc-900 p-4 space-y-3">
-        <ConfettiBurst triggerKey={`${placedOrder.orderId}-${replayCount}`} />
+        {demoMode && <ConfettiBurst triggerKey={`${placedOrder.orderId}-${replayCount}`} />}
 
         <div className="relative z-20 flex items-center justify-between gap-2 flex-wrap">
           <div>
@@ -95,31 +147,33 @@ export function Step4LiveTracker({
             </span>
             <h3 className="text-sm font-extrabold text-zinc-900">
               {LIVE_TRACKER_STEPS[trackerStage]} •{" "}
-              {isDeliveredToGate
-                ? "Delivered to gate"
-                : trackingData
-                  ? `ETA ${trackingData.etaMinutes} mins`
-                  : placedOrder.estimatedDelivery}
+              {isFinalStage
+                ? "Collected at gate"
+                : trackingData?.stage === "READY_FOR_PICKUP"
+                  ? "Ready at gate"
+                  : `ETA ${displayEta} mins`}
             </h3>
           </div>
-          <div className="flex items-center gap-1.5 flex-wrap">
-            <button
-              type="button"
-              onClick={onFastForwardTracking}
-              disabled={isDeliveredToGate}
-              className="min-h-[44px] rounded-lg bg-zinc-900 px-3 text-xs font-bold text-white hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
-            >
-              Fast-forward demo
-            </button>
-            <button
-              type="button"
-              onClick={handleReplayTracker}
-              disabled={isCooldownActive}
-              className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
-            >
-              {isCooldownActive ? `Replay in ${trackCooldownSecs}s` : "Replay Tracker"}
-            </button>
-          </div>
+          {demoMode && (
+            <div className="flex items-center gap-1.5 flex-wrap">
+              <button
+                type="button"
+                onClick={onFastForwardTracking}
+                disabled={isFinalStage}
+                className="min-h-[44px] rounded-lg bg-zinc-900 px-3 text-xs font-bold text-white hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
+              >
+                Fast-forward demo
+              </button>
+              <button
+                type="button"
+                onClick={handleReplayTracker}
+                disabled={isCooldownActive}
+                className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+              >
+                {isCooldownActive ? `Replay in ${trackCooldownSecs}s` : "Replay Tracker"}
+              </button>
+            </div>
+          )}
         </div>
 
         {/* 4-Step Auto-Advancing Progress */}
@@ -157,9 +211,52 @@ export function Step4LiveTracker({
           })}
         </div>
 
+        {isReadyOrArriving && (
+          <div
+            role="status"
+            className="relative z-20 rounded-xl border border-orange-300 bg-orange-50 p-3 text-xs font-bold text-[#9A3412]"
+          >
+            Simulated Arrival Alert:{" "}
+            {trackingData?.stage === "READY_FOR_PICKUP"
+              ? `Food is ready for pickup at ${trackingData.dropZoneLabel}! Share Handover PIN ${gateRunner.handoverCode}.`
+              : `Rider is arriving at ${trackingData?.dropZoneLabel ?? "the approved gate"} in ~${displayEta} mins.`}
+          </div>
+        )}
+
+        {gateDelayMins > 0 && !isFinalStage && (
+          <div
+            role="status"
+            className="relative z-20 rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs font-semibold text-amber-950"
+          >
+            Delay Notice: Rider delayed by ~{gateDelayMins} mins due to gate traffic. Approved
+            gate drop remains active ({campusPickupHours}).
+          </div>
+        )}
+
         {trackingData && (
-          <div className="relative z-20 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-950">
-            <span className="font-bold">Drop Zone:</span> {trackingData.dropZoneLabel}
+          <div className="relative z-20 rounded-xl bg-emerald-50 border border-emerald-200 p-3 text-xs text-emerald-950 space-y-1">
+            <p>
+              <span className="font-bold">Requested Pickup:</span> {requestedPickupLabel} ·{" "}
+              <span className="font-bold">Estimated Arrival:</span> {estimatedArrivalLabel}
+            </p>
+            <p>
+              <span className="font-bold">Approved Gate Drop:</span> {trackingData.dropZoneLabel}{" "}
+              ({campusPickupHours})
+            </p>
+            <p className="text-emerald-900">{gateInstructions}</p>
+          </div>
+        )}
+
+        {demoMode && (
+          <div className="relative z-20 flex flex-wrap gap-2">
+            <button
+              type="button"
+              onClick={onToggleGateDelay}
+              disabled={isFinalStage}
+              className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 disabled:opacity-40 cursor-pointer"
+            >
+              {gateDelayMins > 0 ? "Clear Gate Delay" : "Simulate Gate Delay (+10m)"}
+            </button>
           </div>
         )}
       </section>
@@ -185,6 +282,61 @@ export function Step4LiveTracker({
 
         {paymentData && (
           <div className="space-y-2">
+            {paymentData.members.some((m) => m.status !== "PAID") && (
+              <p className="text-xs font-semibold text-amber-900">
+                Unpaid members: {paymentData.members.filter((m) => m.status !== "PAID").length} of{" "}
+                {paymentData.members.length}
+              </p>
+            )}
+            {(simulatedFailedPayment ||
+              paymentData.overallStatus === "FAILED" ||
+              paymentData.overallStatus === "EXPIRED") && (
+              <div
+                role="status"
+                className="rounded-xl border border-red-300 bg-red-50 p-3 space-y-2 text-xs text-red-900"
+              >
+                <p className="font-bold">
+                  {paymentData.overallStatus === "EXPIRED"
+                    ? "UPI payment window expired."
+                    : "UPI payment failed or remains pending."}{" "}
+                  Choose a recovery action:
+                </p>
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimulatedFailedPayment(false);
+                      const firstUnpaid = paymentData.members.find((m) => m.status !== "PAID");
+                      if (firstUnpaid) onMarkMemberPaid(firstUnpaid.memberId, "PENDING_PAYMENT");
+                    }}
+                    className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 font-bold text-white cursor-pointer"
+                  >
+                    Retry Payment
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onCancelOrder}
+                    className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 font-bold text-zinc-800 cursor-pointer"
+                  >
+                    Cancel Order
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onStartAnotherPool}
+                    className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 font-bold text-zinc-800 cursor-pointer"
+                  >
+                    Start Another Pool
+                  </button>
+                  <button
+                    type="button"
+                    onClick={onOrderIndependently}
+                    className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 font-bold text-zinc-800 cursor-pointer"
+                  >
+                    Order Independently
+                  </button>
+                </div>
+              </div>
+            )}
             {paymentData.members.map((pm) => (
               <div
                 key={pm.memberId}
@@ -199,7 +351,9 @@ export function Step4LiveTracker({
                     className={`rounded-full px-2.5 py-0.5 text-xs font-bold ${
                       pm.status === "PAID"
                         ? "bg-emerald-100 text-emerald-900"
-                        : "bg-amber-100 text-amber-900"
+                        : pm.status === "FAILED" || pm.status === "EXPIRED"
+                          ? "bg-red-100 text-red-900"
+                          : "bg-amber-100 text-amber-900"
                     }`}
                   >
                     {formatPaymentStatus(pm.status)}
@@ -207,7 +361,7 @@ export function Step4LiveTracker({
                   {pm.status !== "PAID" && (
                     <button
                       type="button"
-                      onClick={() => onMarkMemberPaid(pm.memberId)}
+                      onClick={() => onMarkMemberPaid(pm.memberId, "PAID")}
                       className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
                     >
                       Mark paid (host)
@@ -216,28 +370,63 @@ export function Step4LiveTracker({
                 </div>
               </div>
             ))}
+            {demoMode && paymentData.overallStatus !== "PAID" && (
+              <div className="flex flex-wrap gap-2">
+                {!simulatedFailedPayment && (
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setSimulatedFailedPayment(true);
+                      const target = paymentData.members.find((m) => m.status !== "PAID");
+                      if (target) onMarkMemberPaid(target.memberId, "FAILED");
+                    }}
+                    className="min-h-[44px] rounded-lg border border-red-200 bg-red-50 px-3 text-xs font-bold text-red-900 hover:bg-red-100 cursor-pointer"
+                  >
+                    Simulate Payment Failure
+                  </button>
+                )}
+                <button
+                  type="button"
+                  onClick={() => {
+                    const target = paymentData.members.find((m) => m.status !== "PAID");
+                    if (target) onMarkMemberPaid(target.memberId, "EXPIRED");
+                  }}
+                  className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-700 hover:bg-zinc-50 cursor-pointer"
+                >
+                  Simulate Expired
+                </button>
+              </div>
+            )}
           </div>
         )}
       </section>
 
       </div>
 
-      {/* Right Column: Gate Runner + Impact Receipt + Dues Ledger */}
+      {/* Right Column: Gate Runner / Self-Collection + Labelled Meals + Impact + Dues */}
       <section className="lg:col-span-6 rounded-2xl border border-zinc-200 bg-white text-zinc-900 p-4 space-y-3">
         <div className="flex items-center justify-between gap-2 flex-wrap">
           <div>
             <div className="flex items-center gap-1.5">
               <span className="text-xs font-bold uppercase text-emerald-800">
-                Gate Runner Assigned
+                Campus Gate Handover
               </span>
               <span className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-xs font-semibold text-zinc-600">
                 Beyond MCP
               </span>
             </div>
-            <p className="text-xs font-bold text-zinc-900 mt-0.5">
-              Gate Runner: {gateRunner.collectorFirstName} ({gateRunner.collectorWing}) · Handover
-              PIN: <span className="font-mono text-[#9A3412]">{gateRunner.handoverCode}</span>
-            </p>
+            {gateRunnerMode === "volunteer" ? (
+              <p className="text-xs font-bold text-zinc-900 mt-0.5">
+                Voluntary Gate Runner: {gateRunner.collectorFirstName} ({gateRunner.collectorWing})
+                · Handover PIN:{" "}
+                <span className="font-mono text-[#9A3412]">{gateRunner.handoverCode}</span>
+              </p>
+            ) : (
+              <p className="text-xs font-bold text-zinc-900 mt-0.5">
+                Self-Collection at Gate — No volunteer assigned; each member collects their
+                labelled packet.
+              </p>
+            )}
           </div>
           <button
             type="button"
@@ -249,13 +438,118 @@ export function Step4LiveTracker({
           </button>
         </div>
 
-        <button
-          type="button"
-          onClick={onRotateGateRunner}
-          className="min-h-[44px] inline-flex items-center text-xs font-bold text-[#9A3412] hover:underline cursor-pointer"
-        >
-          Rotate Gate Runner →
-        </button>
+        {/* Volunteer vs Self-Collection + Reassign with Confirmation */}
+        <div className="grid grid-cols-2 gap-1.5 rounded-xl bg-zinc-100 p-1">
+          <button
+            type="button"
+            onClick={() => {
+              onChangeGateRunnerMode("volunteer");
+              setRepUnavailableNotice(false);
+            }}
+            className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer ${
+              gateRunnerMode === "volunteer" ? "bg-[#C2410C] text-white" : "text-zinc-700"
+            }`}
+          >
+            Voluntary Gate Runner
+          </button>
+          <button
+            type="button"
+            onClick={() => {
+              onChangeGateRunnerMode("self_collect");
+              setReassignOpen(false);
+            }}
+            className={`min-h-[44px] rounded-lg text-xs font-bold cursor-pointer ${
+              gateRunnerMode === "self_collect" ? "bg-[#C2410C] text-white" : "text-zinc-700"
+            }`}
+          >
+            Self-Collection
+          </button>
+        </div>
+
+        {gateRunnerMode === "volunteer" && (
+          <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setReassignOpen((o) => !o)}
+              className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 cursor-pointer"
+            >
+              Reassign Representative
+            </button>
+            <button
+              type="button"
+              onClick={() => {
+                setRepUnavailableNotice(true);
+                setReassignOpen(true);
+              }}
+              className="min-h-[44px] rounded-lg border border-amber-300 bg-amber-50 px-3 text-xs font-bold text-amber-950 hover:bg-amber-100 cursor-pointer"
+            >
+              Representative Unavailable
+            </button>
+          </div>
+        )}
+
+        {repUnavailableNotice && (
+          <p className="text-xs font-semibold text-amber-950 bg-amber-50 border border-amber-200 rounded-lg px-3 py-2">
+            Current Gate Runner is unavailable. Confirm a replacement below or switch to
+            Self-Collection.
+          </p>
+        )}
+
+        {reassignOpen && (
+          <div className="rounded-xl border border-orange-200 bg-orange-50/50 p-3 space-y-2">
+            <label
+              htmlFor="reassign-rep-select"
+              className="block text-xs font-bold text-zinc-900"
+            >
+              Select replacement Gate Runner &amp; confirm:
+            </label>
+            <div className="flex flex-wrap gap-2">
+              <select
+                id="reassign-rep-select"
+                value={pendingRepId}
+                onChange={(e) => setPendingRepId(e.target.value)}
+                className="min-h-[44px] flex-1 rounded-lg border border-zinc-300 bg-white px-2.5 text-xs font-semibold text-zinc-900"
+              >
+                {availableRepresentatives.map((rep) => (
+                  <option key={rep.id} value={rep.id}>
+                    {rep.firstName} ({rep.wing})
+                  </option>
+                ))}
+              </select>
+              <button
+                type="button"
+                onClick={() => {
+                  onConfirmReassignRepresentative(pendingRepId);
+                  setReassignOpen(false);
+                  setRepUnavailableNotice(false);
+                }}
+                className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
+              >
+                Confirm Reassignment
+              </button>
+            </div>
+          </div>
+        )}
+
+        {/* Individually Labelled Meals for Gate Handover */}
+        {labelledMeals.length > 0 && (
+          <div className="rounded-xl border border-zinc-200 bg-zinc-50 p-3 space-y-1.5">
+            <p className="text-xs font-bold text-zinc-900">
+              Individually Labelled Meals ({labelledMeals.length})
+            </p>
+            <div className="flex flex-wrap gap-1.5">
+              {labelledMeals.map((meal) => (
+                <span
+                  key={`${meal.menu_item_id}-${meal.memberId}`}
+                  className="rounded-lg border border-zinc-200 bg-white px-2.5 py-1 text-xs font-medium text-zinc-800"
+                >
+                  <strong className="font-bold">{meal.memberName}</strong>: {meal.name} ×
+                  {meal.quantity}
+                </span>
+              ))}
+            </div>
+          </div>
+        )}
 
         {/* Impact Receipt + 600ms Count-Up + Share on WhatsApp */}
         <div className="rounded-xl bg-slate-50 border border-zinc-200 p-3 text-xs space-y-2">
