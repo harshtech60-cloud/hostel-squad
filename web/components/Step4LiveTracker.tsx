@@ -1,12 +1,13 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { ConfettiBurst } from "@/components/ConfettiBurst";
 import { useCountUp } from "@/components/useCountUp";
 import {
   RIDER_MIN_PER_DELIVERY,
   formatPaymentStatus,
   type CheckPaymentStatusData,
+  type DeliveryTrackingStage,
   DuesEntry,
   GateRunnerAssignment,
   ImpactReceipt,
@@ -21,6 +22,13 @@ const LIVE_TRACKER_STEPS = [
   "Handed to Gate Runner",
 ] as const;
 
+const STAGE_TO_INDEX: Record<DeliveryTrackingStage, number> = {
+  CONFIRMED: 0,
+  PREPARING_AT_RESTAURANT: 1,
+  OUT_FOR_DELIVERY: 2,
+  DELIVERED_TO_GATE: 3,
+};
+
 interface Step4LiveTrackerProps {
   placedOrder: PlaceFoodOrderData;
   paymentData: CheckPaymentStatusData | null;
@@ -28,6 +36,9 @@ interface Step4LiveTrackerProps {
   gateRunner: GateRunnerAssignment;
   onRotateGateRunner: () => void;
   onRefreshTracking: () => void;
+  onFastForwardTracking: () => void;
+  onReplayTracking: () => void;
+  trackCooldownSecs: number;
   trackingData: TrackFoodOrderData | null;
   impactReceipt: ImpactReceipt;
   whatsappShareUrl: string;
@@ -45,6 +56,9 @@ export function Step4LiveTracker({
   gateRunner,
   onRotateGateRunner,
   onRefreshTracking,
+  onFastForwardTracking,
+  onReplayTracking,
+  trackCooldownSecs,
   trackingData,
   impactReceipt,
   whatsappShareUrl,
@@ -54,31 +68,23 @@ export function Step4LiveTracker({
   onSimulateMissedSettle,
   onSettleDue,
 }: Step4LiveTrackerProps) {
-  const [trackerStage, setTrackerStage] = useState<number>(0);
   const [replayCount, setReplayCount] = useState<number>(0);
   const animatedSaved = useCountUp(impactReceipt.rupeesSaved, 600);
 
-  // Auto-advance tracker every 4 seconds during demo
-  useEffect(() => {
-    if (trackerStage >= LIVE_TRACKER_STEPS.length - 1) return;
-    const timer = setInterval(() => {
-      setTrackerStage((prev) =>
-        prev < LIVE_TRACKER_STEPS.length - 1 ? prev + 1 : prev
-      );
-    }, 4000);
-    return () => clearInterval(timer);
-  }, [trackerStage, replayCount]);
+  const trackerStage = trackingData ? STAGE_TO_INDEX[trackingData.stage] : 0;
+  const isDeliveredToGate = trackingData?.stage === "DELIVERED_TO_GATE";
+  const isCooldownActive = trackCooldownSecs > 0;
 
   const handleReplayTracker = () => {
-    setTrackerStage(0);
+    if (isCooldownActive) return;
+    onReplayTracking();
     setReplayCount((c) => c + 1);
   };
 
   return (
     <div className="grid grid-cols-1 lg:grid-cols-12 gap-4 items-start">
-      {/* Left Column: Auto-Advancing Live Tracker + UPI Payment Status */}
+      {/* Left Column: Tool-Driven Live Tracker + UPI Payment Status */}
       <div className="lg:col-span-6 space-y-4">
-      {/* Order Placed Confetti + Auto-Advancing Live Tracker */}
       <section className="relative overflow-hidden rounded-2xl border border-orange-200 bg-white text-zinc-900 p-4 space-y-3">
         <ConfettiBurst triggerKey={`${placedOrder.orderId}-${replayCount}`} />
 
@@ -89,16 +95,31 @@ export function Step4LiveTracker({
             </span>
             <h3 className="text-sm font-extrabold text-zinc-900">
               {LIVE_TRACKER_STEPS[trackerStage]} •{" "}
-              {trackingData ? `ETA ${trackingData.etaMinutes} mins` : placedOrder.estimatedDelivery}
+              {isDeliveredToGate
+                ? "Delivered to gate"
+                : trackingData
+                  ? `ETA ${trackingData.etaMinutes} mins`
+                  : placedOrder.estimatedDelivery}
             </h3>
           </div>
-          <button
-            type="button"
-            onClick={handleReplayTracker}
-            className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 cursor-pointer shrink-0"
-          >
-            Replay Tracker
-          </button>
+          <div className="flex items-center gap-1.5 flex-wrap">
+            <button
+              type="button"
+              onClick={onFastForwardTracking}
+              disabled={isDeliveredToGate}
+              className="min-h-[44px] rounded-lg bg-zinc-900 px-3 text-xs font-bold text-white hover:bg-zinc-800 disabled:opacity-40 disabled:cursor-not-allowed cursor-pointer shrink-0"
+            >
+              Fast-forward demo
+            </button>
+            <button
+              type="button"
+              onClick={handleReplayTracker}
+              disabled={isCooldownActive}
+              className="min-h-[44px] rounded-lg border border-zinc-300 bg-white px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
+            >
+              {isCooldownActive ? `Replay in ${trackCooldownSecs}s` : "Replay Tracker"}
+            </button>
+          </div>
         </div>
 
         {/* 4-Step Auto-Advancing Progress */}
@@ -189,7 +210,7 @@ export function Step4LiveTracker({
                       onClick={() => onMarkMemberPaid(pm.memberId)}
                       className="min-h-[44px] rounded-lg bg-[#C2410C] px-3 text-xs font-bold text-white hover:bg-[#9A3412] cursor-pointer"
                     >
-                      Check / Mark Paid
+                      Mark paid (host)
                     </button>
                   )}
                 </div>
@@ -210,7 +231,7 @@ export function Step4LiveTracker({
                 Gate Runner Assigned
               </span>
               <span className="rounded-full bg-zinc-100 border border-zinc-200 px-2 py-0.5 text-xs font-semibold text-zinc-600">
-                Extra
+                Beyond MCP
               </span>
             </div>
             <p className="text-xs font-bold text-zinc-900 mt-0.5">
@@ -221,9 +242,10 @@ export function Step4LiveTracker({
           <button
             type="button"
             onClick={onRefreshTracking}
-            className="min-h-[44px] rounded-lg border border-zinc-300 px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 cursor-pointer shrink-0"
+            disabled={isCooldownActive}
+            className="min-h-[44px] rounded-lg border border-zinc-300 px-3 text-xs font-bold text-zinc-800 hover:bg-zinc-50 disabled:opacity-50 disabled:cursor-not-allowed cursor-pointer shrink-0"
           >
-            Refresh Tracking
+            {isCooldownActive ? `Refresh in ${trackCooldownSecs}s` : "Refresh Tracking"}
           </button>
         </div>
 
@@ -270,9 +292,9 @@ export function Step4LiveTracker({
             <button
               type="button"
               onClick={onSimulateMissedSettle}
-              className="min-h-[44px] text-xs font-bold text-[#9A3412] hover:underline cursor-pointer shrink-0"
+              className="min-h-[44px] text-xs font-bold text-[#9A3412] hover:underline cursor-pointer shrink-0 whitespace-nowrap"
             >
-              + Missed 15m Settle
+              + Log unpaid due
             </button>
           </div>
 

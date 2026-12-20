@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import {
   DesktopMcpInspectorPanel,
   MobileMcpInspectorDrawer,
@@ -17,9 +17,11 @@ import {
   INITIAL_DUES_LEDGER,
   MCP_SIMULATION_LABEL,
   OPEN_WING_POOLS,
+  POLL_MS,
   RIDER_MIN_PER_DELIVERY,
   VERIFIED_GATE_ADDRESSES,
   addDuesEntry,
+  advanceMockOrderStage,
   apply_food_coupon,
   assignGateRunner,
   calculateImpactReceipt,
@@ -32,6 +34,7 @@ import {
   get_food_cart,
   get_food_orders,
   place_food_order,
+  resetMockOrderStage,
   search_menu,
   search_restaurants,
   settleDuesEntry,
@@ -57,8 +60,6 @@ import {
   subscribeSquadEvents,
 } from "@/lib/squadSync";
 import { computeSplit } from "@/lib/splitMath";
-
-const POLL_MS = 10000;
 
 const STEPS = [
   { id: 1, label: "1. Squad", title: "1. Squad", subtitle: "Set preferences & compute Blend Score" },
@@ -151,6 +152,8 @@ export default function Home() {
   const [placedOrder, setPlacedOrder] = useState<PlaceFoodOrderData | null>(null);
   const [paymentData, setPaymentData] = useState<CheckPaymentStatusData | null>(null);
   const [trackingData, setTrackingData] = useState<TrackFoodOrderData | null>(null);
+  const lastTrackAtRef = useRef<number>(0);
+  const [trackCooldownSecs, setTrackCooldownSecs] = useState<number>(0);
   const [duesLedger, setDuesLedger] = useState<DuesEntry[]>([...INITIAL_DUES_LEDGER]);
   const [gateRotation, setGateRotation] = useState<number>(0);
 
@@ -687,10 +690,7 @@ export default function Home() {
         if (payRes.response.success) {
           setPaymentData(payRes.response.structuredContent);
         }
-        const trackRes = await track_food_order({ orderId: found.orderId }, handleMcpLog);
-        if (trackRes.response.success) {
-          setTrackingData(trackRes.response.structuredContent);
-        }
+        await pollTrackingSafely(found.orderId);
       } else {
         setOrderNotice("Order not found. Safe to try again");
       }
@@ -708,13 +708,7 @@ export default function Home() {
       if (payRes.response.success) {
         setPaymentData(payRes.response.structuredContent);
       }
-      const trackRes = await track_food_order(
-        { orderId: orderRes.response.structuredContent.orderId },
-        handleMcpLog
-      );
-      if (trackRes.response.success) {
-        setTrackingData(trackRes.response.structuredContent);
-      }
+      await pollTrackingSafely(orderRes.response.structuredContent.orderId);
       await get_food_orders({ addressId, activeOnly: true }, handleMcpLog);
     }
     setIsLoadingMcp(false);
@@ -740,14 +734,34 @@ export default function Home() {
     }
   };
 
+  const pollTrackingSafely = async (orderId: string) => {
+    const now = Date.now();
+    if (now - lastTrackAtRef.current < POLL_MS) {
+      return;
+    }
+    lastTrackAtRef.current = now;
+    setTrackCooldownSecs(Math.ceil(POLL_MS / 1000));
+    setIsLoadingMcp(true);
+    const trackRes = await track_food_order({ orderId }, handleMcpLog);
+    setIsLoadingMcp(false);
+    if (trackRes.response.success) {
+      setTrackingData(trackRes.response.structuredContent);
+    }
+  };
+
+  useEffect(() => {
+    if (trackCooldownSecs <= 0) return;
+    const timer = setInterval(() => {
+      const remainingMs = Math.max(0, POLL_MS - (Date.now() - lastTrackAtRef.current));
+      setTrackCooldownSecs(Math.ceil(remainingMs / 1000));
+    }, 1000);
+    return () => clearInterval(timer);
+  }, [trackCooldownSecs]);
+
   useEffect(() => {
     if (!placedOrder) return;
     const timer = setInterval(() => {
-      void track_food_order({ orderId: placedOrder.orderId }, handleMcpLog).then((trackRes) => {
-        if (trackRes.response.success) {
-          setTrackingData(trackRes.response.structuredContent);
-        }
-      });
+      void pollTrackingSafely(placedOrder.orderId);
     }, POLL_MS);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -755,12 +769,17 @@ export default function Home() {
 
   const handleRefreshTracking = async () => {
     if (!placedOrder) return;
-    setIsLoadingMcp(true);
-    const trackRes = await track_food_order({ orderId: placedOrder.orderId }, handleMcpLog);
-    setIsLoadingMcp(false);
-    if (trackRes.response.success) {
-      setTrackingData(trackRes.response.structuredContent);
-    }
+    await pollTrackingSafely(placedOrder.orderId);
+  };
+
+  const handleFastForwardTracking = () => {
+    if (!placedOrder) return;
+    setTrackingData(advanceMockOrderStage(placedOrder.orderId));
+  };
+
+  const handleReplayTracking = () => {
+    if (!placedOrder || trackCooldownSecs > 0) return;
+    setTrackingData(resetMockOrderStage(placedOrder.orderId));
   };
 
   const handleSimulateMissedSettle = () => {
@@ -889,8 +908,8 @@ export default function Home() {
                   type="button"
                   onClick={() => setMidnightMode((m) => !m)}
                   aria-pressed={midnightMode}
-                  aria-label="Toggle Midnight Mode (Extra)"
-                  title="Midnight Mode (9 PM+) · Extra"
+                  aria-label="Toggle Midnight Mode (Beyond MCP)"
+                  title="Midnight Mode (9 PM+) · Beyond MCP"
                   className={`min-h-[44px] min-w-[44px] rounded-full px-2.5 text-xs font-bold cursor-pointer transition-colors shrink-0 inline-flex items-center justify-center gap-1 ${
                     midnightMode
                       ? "bg-zinc-950 text-amber-300 border border-amber-400/50"
@@ -898,7 +917,7 @@ export default function Home() {
                   }`}
                 >
                   <span aria-hidden="true">🌙</span>
-                  <span className="hidden sm:inline">Extra</span>
+                  <span className="hidden sm:inline">Beyond MCP</span>
                 </button>
               </div>
             </div>
@@ -1057,6 +1076,9 @@ export default function Home() {
                   gateRunner={gateRunner}
                   onRotateGateRunner={() => setGateRotation((r) => r + 1)}
                   onRefreshTracking={handleRefreshTracking}
+                  onFastForwardTracking={handleFastForwardTracking}
+                  onReplayTracking={handleReplayTracking}
+                  trackCooldownSecs={trackCooldownSecs}
                   trackingData={trackingData}
                   impactReceipt={impactReceipt}
                   whatsappShareUrl={whatsappShareUrl}

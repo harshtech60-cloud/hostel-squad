@@ -215,7 +215,7 @@ export function Step3WingPool({
           <span className="flex items-center gap-1.5">
             <span>Weekly Student Guardrail (₹3,500/mo example allowance)</span>
             <span className="rounded-full bg-black/10 px-2 py-0.5 text-xs font-semibold">
-              Extra
+              Beyond MCP
             </span>
           </span>
           <span>

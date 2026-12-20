@@ -47,6 +47,9 @@ interface Step4CheckoutTrackingProps {
   gateRunner: GateRunnerAssignment;
   onRotateGateRunner: () => void;
   onRefreshTracking: () => void;
+  onFastForwardTracking: () => void;
+  onReplayTracking: () => void;
+  trackCooldownSecs: number;
   trackingData: TrackFoodOrderData | null;
   impactReceipt: ImpactReceipt;
   whatsappShareUrl: string;
@@ -86,6 +89,9 @@ export function Step4CheckoutTracking({
   gateRunner,
   onRotateGateRunner,
   onRefreshTracking,
+  onFastForwardTracking,
+  onReplayTracking,
+  trackCooldownSecs,
   trackingData,
   impactReceipt,
   whatsappShareUrl,
@@ -305,6 +311,9 @@ export function Step4CheckoutTracking({
           gateRunner={gateRunner}
           onRotateGateRunner={onRotateGateRunner}
           onRefreshTracking={onRefreshTracking}
+          onFastForwardTracking={onFastForwardTracking}
+          onReplayTracking={onReplayTracking}
+          trackCooldownSecs={trackCooldownSecs}
           trackingData={trackingData}
           impactReceipt={impactReceipt}
           whatsappShareUrl={whatsappShareUrl}

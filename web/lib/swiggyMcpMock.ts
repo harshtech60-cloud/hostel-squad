@@ -331,11 +331,13 @@ export interface TrackFoodOrderParams {
   orderId: string;
 }
 
+export const POLL_MS = 10_000 as const;
+
 export type DeliveryTrackingStage =
-  | "ORDER_CONFIRMED"
+  | "CONFIRMED"
   | "PREPARING_AT_RESTAURANT"
-  | "RIDER_AT_GATE"
-  | "DELIVERED";
+  | "OUT_FOR_DELIVERY"
+  | "DELIVERED_TO_GATE";
 
 export interface TrackFoodOrderData {
   orderId: string;
@@ -2006,7 +2008,48 @@ export async function check_payment_status(
 }
 
 const lastTrackPollAt = new Map<string, number>();
-export const TRACK_POLL_MIN_INTERVAL_MS = 10_000;
+const orderCreatedAtMap = new Map<string, number>();
+const orderFastForwardSteps = new Map<string, number>();
+const TRACKING_STAGES: readonly DeliveryTrackingStage[] = [
+  "CONFIRMED",
+  "PREPARING_AT_RESTAURANT",
+  "OUT_FOR_DELIVERY",
+  "DELIVERED_TO_GATE",
+] as const;
+const STAGE_DURATION_MS = 12_000;
+const STAGE_ETAS = [20, 14, 6, 0] as const;
+
+function buildTrackSnapshot(orderId: string): TrackFoodOrderData {
+  const now = Date.now();
+  if (!orderCreatedAtMap.has(orderId)) {
+    orderCreatedAtMap.set(orderId, now);
+  }
+  const createdAt = orderCreatedAtMap.get(orderId) ?? now;
+  const elapsedSteps = Math.floor(Math.max(0, now - createdAt) / STAGE_DURATION_MS);
+  const fastForward = orderFastForwardSteps.get(orderId) ?? 0;
+  const idx = Math.min(TRACKING_STAGES.length - 1, elapsedSteps + fastForward);
+  const orderSummary = recentOrdersHistory.find((o) => o.orderId === orderId);
+  return {
+    orderId,
+    restaurantName: orderSummary?.restaurantName ?? CAMPUS_RESTAURANTS[0].name,
+    stage: TRACKING_STAGES[idx],
+    etaMinutes: STAGE_ETAS[idx],
+    dropZoneLabel: VERIFIED_GATE_ADDRESSES[0].label,
+    trackUrl: `https://www.swiggy.com/track/${encodeURIComponent(orderId)}`,
+  };
+}
+
+export function advanceMockOrderStage(orderId: string): TrackFoodOrderData {
+  const current = orderFastForwardSteps.get(orderId) ?? 0;
+  orderFastForwardSteps.set(orderId, current + 1);
+  return buildTrackSnapshot(orderId);
+}
+
+export function resetMockOrderStage(orderId: string): TrackFoodOrderData {
+  orderCreatedAtMap.set(orderId, Date.now());
+  orderFastForwardSteps.set(orderId, 0);
+  return buildTrackSnapshot(orderId);
+}
 
 export async function track_food_order(
   params: TrackFoodOrderParams,
@@ -2018,17 +2061,11 @@ export async function track_food_order(
     () => {
       const now = Date.now();
       const prev = lastTrackPollAt.get(params.orderId) ?? 0;
-      if (now - prev < TRACK_POLL_MIN_INTERVAL_MS) {
+      const snapshot = buildTrackSnapshot(params.orderId);
+      if (now - prev < POLL_MS) {
         return {
           success: false,
-          structuredContent: {
-            orderId: params.orderId,
-            restaurantName: CAMPUS_RESTAURANTS[0].name,
-            stage: "PREPARING_AT_RESTAURANT",
-            etaMinutes: 16,
-            dropZoneLabel: VERIFIED_GATE_ADDRESSES[0].label,
-            trackUrl: `https://www.swiggy.com/track/${encodeURIComponent(params.orderId)}`,
-          },
+          structuredContent: snapshot,
           error: {
             code: "POLL_TOO_FAST",
             message: "track_food_order polling must not be faster than once every 10 seconds.",
@@ -2038,14 +2075,7 @@ export async function track_food_order(
       lastTrackPollAt.set(params.orderId, now);
       return {
         success: true,
-        structuredContent: {
-          orderId: params.orderId,
-          restaurantName: CAMPUS_RESTAURANTS[0].name,
-          stage: "PREPARING_AT_RESTAURANT",
-          etaMinutes: 16,
-          dropZoneLabel: VERIFIED_GATE_ADDRESSES[0].label,
-          trackUrl: `https://www.swiggy.com/track/${encodeURIComponent(params.orderId)}`,
-        },
+        structuredContent: snapshot,
       };
     },
     onLog
