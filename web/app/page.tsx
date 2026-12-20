@@ -734,18 +734,28 @@ export default function Home() {
     }
   };
 
+  const isTrackingInFlightRef = useRef<boolean>(false);
+
   const pollTrackingSafely = async (orderId: string) => {
     const now = Date.now();
-    if (now - lastTrackAtRef.current < POLL_MS) {
+    if (isTrackingInFlightRef.current || now - lastTrackAtRef.current < POLL_MS) {
       return;
     }
+    isTrackingInFlightRef.current = true;
     lastTrackAtRef.current = now;
     setTrackCooldownSecs(Math.ceil(POLL_MS / 1000));
     setIsLoadingMcp(true);
-    const trackRes = await track_food_order({ orderId }, handleMcpLog);
-    setIsLoadingMcp(false);
-    if (trackRes.response.success) {
-      setTrackingData(trackRes.response.structuredContent);
+    try {
+      const trackRes = await track_food_order({ orderId }, handleMcpLog);
+      // Anchor cooldown to completion time so mock-side latency never triggers POLL_TOO_FAST.
+      lastTrackAtRef.current = Date.now();
+      setTrackCooldownSecs(Math.ceil(POLL_MS / 1000));
+      if (trackRes.response.success) {
+        setTrackingData(trackRes.response.structuredContent);
+      }
+    } finally {
+      isTrackingInFlightRef.current = false;
+      setIsLoadingMcp(false);
     }
   };
 
@@ -759,13 +769,13 @@ export default function Home() {
   }, [trackCooldownSecs]);
 
   useEffect(() => {
-    if (!placedOrder) return;
+    if (!placedOrder || trackingData?.stage === "DELIVERED_TO_GATE") return;
     const timer = setInterval(() => {
       void pollTrackingSafely(placedOrder.orderId);
-    }, POLL_MS);
+    }, POLL_MS + 500);
     return () => clearInterval(timer);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [placedOrder?.orderId]);
+  }, [placedOrder?.orderId, trackingData?.stage]);
 
   const handleRefreshTracking = async () => {
     if (!placedOrder) return;
