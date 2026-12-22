@@ -42,6 +42,7 @@ Solo food ordering on college campuses breaks down on small late-night and mealt
 ### Live Prototype (Railway)
 - **Student App:** [https://web-production-5b806806.up.railway.app](https://web-production-5b806806.up.railway.app)
 - **Demo Mode (`?demo=1`):** [https://web-production-5b806806.up.railway.app/?demo=1](https://web-production-5b806806.up.railway.app/?demo=1)
+- Apps Walkthrough Video - https://youtu.be/nWrmyPNbaNA
 
 ### Run Locally
 ```bash
